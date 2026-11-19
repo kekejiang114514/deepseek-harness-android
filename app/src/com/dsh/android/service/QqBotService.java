@@ -177,7 +177,7 @@ public class QqBotService extends Service {
             case QqProtocol.OP_HELLO: {
                 int interval = f.d == null ? 30000 : f.d.optInt("heartbeat_interval", 30000);
                 try {
-                    s.send(QqProtocol.identify(token, QqProtocol.INTENT_GROUP_AND_C2C));
+                    s.send(QqProtocol.identify(token, QqProtocol.FULL_INTENTS));
                 } catch (Throwable ignored) {}
                 startHeartbeat(s, interval);
                 return;
