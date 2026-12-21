@@ -105,8 +105,12 @@ public class QqBotService extends Service {
     /** 通知构建单独兜底：任何一个 API 出问题都退回最简通知。 */
     private Notification buildNotification() {
         try {
-            return new Notification.Builder(this)
-                    .setContentTitle("QQ 机器人运行中")
+            // Android 8+ 必须指定 channel，否则 startForeground 会抛异常，
+            // 服务起不来 → 系统杀进程 → 用户看到「点了启用就崩一下重启」。
+            Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL)
+                    : new Notification.Builder(this);
+            return b.setContentTitle("QQ 机器人运行中")
                     .setSmallIcon(android.R.drawable.stat_notify_chat)
                     .setOngoing(true)
                     .build();

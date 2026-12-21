@@ -61,8 +61,10 @@ public class AutoTaskService extends Service {
                         NotificationManager.IMPORTANCE_LOW);
                 if (nm != null) nm.createNotificationChannel(ch);
             }
-            Notification n = new Notification.Builder(this)
-                    .setContentTitle("定时任务执行中")
+            Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL)
+                    : new Notification.Builder(this);
+            Notification n = b.setContentTitle("定时任务执行中")
                     .setSmallIcon(android.R.drawable.stat_notify_sync)
                     .setOngoing(true)
                     .build();
@@ -131,8 +133,10 @@ public class AutoTaskService extends Service {
                 nm.createNotificationChannel(new NotificationChannel(CHANNEL, "定时任务",
                         NotificationManager.IMPORTANCE_DEFAULT));
             }
-            Notification n = new Notification.Builder(this)
-                    .setContentTitle(title)
+            Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL)
+                    : new Notification.Builder(this);
+            Notification n = b.setContentTitle(title)
                     .setContentText(truncate(body, 80))
                     .setStyle(new Notification.BigTextStyle().bigText(truncate(body, 800)))
                     .setSmallIcon(android.R.drawable.stat_notify_chat)
