@@ -571,6 +571,10 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         cred.addView(etSecret);
 
         cred.addView(divider());
+        cred.addView(actionRow("扫码连接（官方绑定流程）", new View.OnClickListener() {
+            public void onClick(View v) { startQqBind(); }
+        }));
+        cred.addView(divider());
         cred.addView(actionRow("保存凭据", new View.OnClickListener() {
             public void onClick(View v) {
                 String id = etId.getText().toString().trim();
@@ -819,6 +823,109 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /**
+     * 扫码连接：官方 Agent 接入的三步之一。
+     *
+     * <p>只填 appId/appSecret 能连上网关、收到 READY，但机器人没有和这个
+     * Agent 建立绑定，控制台会显示「服务未连接」且不推送消息。这里走
+     * 官方 connector 的 create_bind_task / poll_bind_result 流程完成绑定。
+     */
+    private void startQqBind() {
+        toast("正在创建绑定任务…");
+        new Thread(new Runnable() {
+            public void run() {
+                final com.dsh.android.kernel.QqBind.Task task =
+                        com.dsh.android.kernel.QqBind.create();
+                if (!task.ok()) {
+                    final String err = task.error;
+                    runOnUiThread(new Runnable() {
+                        public void run() { toast(err); }
+                    });
+                    return;
+                }
+                runOnUiThread(new Runnable() {
+                    public void run() { showQqBindDialog(task); }
+                });
+            }
+        }, "qq-bind-create").start();
+    }
+
+    /** 展示二维码链接，并开始轮询绑定结果。 */
+    private void showQqBindDialog(final com.dsh.android.kernel.QqBind.Task task) {
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(8), dp(18), dp(8));
+
+        TextView tip = new TextView(this);
+        tip.setText("用手机 QQ 扫描下面链接页面里的二维码；扫码后会自动写入 AppID 与 AppSecret。");
+        tip.setTextSize(13);
+        tip.setTextColor(Theme.text2());
+        tip.setPadding(0, 0, 0, dp(8));
+        box.addView(tip);
+
+        TextView url = new TextView(this);
+        url.setText(task.url);
+        url.setTextSize(11);
+        url.setTextColor(Theme.link());
+        url.setTextIsSelectable(true);
+        url.setPadding(dp(10), dp(10), dp(10), dp(10));
+        url.setBackground(Theme.round(Theme.surface2(), Theme.R_SM, this));
+        box.addView(url);
+
+        TextView open = new TextView(this);
+        open.setText("在浏览器打开");
+        open.setTextSize(13);
+        open.setTextColor(Theme.link());
+        open.setPadding(0, dp(10), 0, dp(4));
+        open.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(task.url)));
+                } catch (Throwable ignored) {}
+            }
+        });
+        box.addView(open);
+
+        holder[0] = new AppDialog.Builder(this)
+                .setTitle("扫码绑定机器人")
+                .setView(box)
+                .setPositiveButton("关闭", null)
+                .show();
+
+        final boolean[] gone = {false};
+        new Thread(new Runnable() {
+            public void run() {
+                for (int i = 0; i < 150 && !gone[0]; i++) {
+                    try { Thread.sleep(2000); } catch (Throwable t) { break; }
+                    final com.dsh.android.kernel.QqBind.Result r =
+                            com.dsh.android.kernel.QqBind.poll(task);
+                    if (r.status == 2 && r.appId.length() > 0 && r.appSecret.length() > 0) {
+                        com.dsh.android.kernel.QqConfig.save(SettingsActivity.this,
+                                r.appId, r.appSecret);
+                        gone[0] = true;
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                try { if (holder[0] != null) holder[0].dismiss(); } catch (Throwable ignored) {}
+                                toast("绑定成功：AppID " + r.appId);
+                                fillBody();
+                            }
+                        });
+                        return;
+                    }
+                    if (r.status == 3) {
+                        gone[0] = true;
+                        runOnUiThread(new Runnable() {
+                            public void run() { toast("二维码已过期，请重新点扫码连接"); }
+                        });
+                        return;
+                    }
+                }
+            }
+        }, "qq-bind-poll").start();
     }
 
     /**
