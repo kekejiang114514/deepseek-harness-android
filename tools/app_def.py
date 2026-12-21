@@ -71,12 +71,10 @@ def build_dshandroid_app():
     a.label = 'DShAndroid'
     a.icon_attr = ('icon', 0x7F010000)
     a.round_icon_attr = ('roundIcon', 0x7F010000)
-    a.version_code = 132
-    a.version_name = '1.6-beta26'
+    a.version_code = 133
+    a.version_name = '1.6-beta29'
     a.min_sdk = 23
-    a.target_sdk = 34
-    a.platform_build_version_code = 34
-    a.platform_build_version_name = '14'
+    a.target_sdk = 29
     a.compile_sdk = 34
     a.uses_cleartext = True  # 便于接入自定义/本地后端调试
     a.permissions = [
@@ -233,6 +231,14 @@ def build_dshandroid_app():
                                    'res/xml/accessibility_service_config.xml'))
 
 
+    # 回退到 1.5 组件集：删掉 1.6 新增的 service 与 receiver
+    import os as _os
+    if _os.environ.get('PROBE_MANIFEST_15', '').strip():
+        a.components = [c for c in a.components
+                        if c.name not in ('.service.QqBotService', '.service.AutoTaskService',
+                                          '.boot.TaskReceiver', '.boot.BootReceiver')]
+        a.permissions = [x for x in a.permissions
+                         if x != 'android.permission.RECEIVE_BOOT_COMPLETED']
     return a
 
 
@@ -253,6 +259,14 @@ def build_app():
     ts = os.environ.get('PROBE_TARGET_SDK', '').strip()
     if ts.isdigit():
         app.target_sdk = int(ts)
+
+    # 回退到 1.5 组件集：删掉 1.6 新增的 service 与 receiver
+    if os.environ.get('PROBE_MANIFEST_15', '').strip():
+        app.components = [c for c in app.components
+                          if c.name not in ('.service.QqBotService', '.service.AutoTaskService',
+                                            '.boot.TaskReceiver', '.boot.BootReceiver')]
+        app.permissions = [p for p in app.permissions
+                           if p not in ('android.permission.RECEIVE_BOOT_COMPLETED',)]
 
     # 只留 mipmap 的探针：判断「是资源表坏了」还是「无障碍那份 XML 坏了」
     # 只放 res 文件、不放 arsc：用于区分「资源表坏了」与「res 文件打包坏了」
