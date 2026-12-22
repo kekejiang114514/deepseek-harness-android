@@ -131,9 +131,29 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         }
     }
 
+    /** QQ 机器人状态行：页面可见时每秒刷新，正在连接/已就绪能实时看到。 */
+    private TextView qqStatusText;
+    private final android.os.Handler qqTick = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable qqTickRun = new Runnable() {
+        public void run() {
+            if (qqStatusText != null) {
+                qqStatusText.setText("状态：" + com.dsh.android.kernel.QqConfig.status(SettingsActivity.this));
+            }
+            qqTick.postDelayed(this, 1000);
+        }
+    };
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        qqTick.removeCallbacks(qqTickRun);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        qqTick.removeCallbacks(qqTickRun);
+        qqTick.postDelayed(qqTickRun, 1000);
         refreshValue("__a11y", false);
         refreshA11yHint();
         // 从系统「显示在其他应用上层」页回来：授权了就补上启动
@@ -598,6 +618,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
 
         // 状态行与启停按钮都留引用：切换时只改文字，不重建整页
         final TextView statusText = new TextView(this);
+        qqStatusText = statusText;
         statusText.setText("状态：" + com.dsh.android.kernel.QqConfig.status(this));
         statusText.setTextSize(13);
         statusText.setTextColor(Theme.text2());

@@ -46,6 +46,10 @@ public class QqBotService extends Service {
     private String token = "";
     private long tokenExpireAt = 0;
     private volatile Long seq = null;
+    private volatile long lastAckAt = 0;
+    private volatile int hbSent = 0;
+    private volatile int hbAck = 0;
+    private volatile int connSeq = 0;
     /** 当前正在跑的循环，供看门狗取消。 */
     private volatile AgentLoop currentLoop;
 
@@ -139,7 +143,10 @@ public class QqBotService extends Service {
                 final QqSocket s = new QqSocket();
                 socket = s;
                 s.connect(gw, new QqSocket.Listener() {
-                    public void onOpen() { status("已握手，等待 READY…"); }
+                    public void onOpen() {
+                        status("已握手，等待 READY…");
+                        QqConfig.log(QqBotService.this, "WS 握手成功（第 " + (++connSeq) + " 次连接）");
+                    }
 
                     public void onText(String text) {
                         try {
@@ -147,19 +154,26 @@ public class QqBotService extends Service {
                         } catch (Throwable ignored) {}
                     }
 
-                    public void onClosed(String reason) { status(reason); }
+                    public void onClosed(String reason) {
+                        status(reason);
+                        // 断开必须进日志：控制台判「在线」就看连接是否持续，
+                        // 之前只改了状态文字，日志里看不出断没断过。
+                        QqConfig.log(QqBotService.this, "连接断开：" + reason);
+                    }
                 });
                 backoff = 5;
                 while (running && s.isOpen()) sleep(1000);
             } catch (Throwable e) {
-                status("连接失败：" + (e.getMessage() == null
-                        ? e.getClass().getSimpleName() : e.getMessage()));
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                status("连接失败：" + msg);
+                QqConfig.log(this, "连接失败：" + msg);
             }
             if (socket != null && socket.lastError().length() > 0) {
                 status("连接异常：" + socket.lastError());
             }
             closeSocket();
             if (!running) break;
+            QqConfig.log(this, "准备重连，等待 " + backoff + "s");
             sleep(backoff * 1000);
             backoff = Math.min(60, backoff * 2);
         }
@@ -171,15 +185,18 @@ public class QqBotService extends Service {
             QqConfig.log(this, "无法解析的帧：" + text);
             return;
         }
-        // 只记录关键事件，避免日志被心跳刷满
-        if (f.op != QqProtocol.OP_HEARTBEAT_ACK) {
-            QqConfig.log(this, "op=" + f.op + (f.type.length() > 0 ? " t=" + f.type : ""));
+        if (f.op == QqProtocol.OP_HEARTBEAT_ACK) {
+            hbAck++;
+            lastAckAt = System.currentTimeMillis();
+            return;   // ACK 本身不写日志，避免刷满；心跳线程会汇总
         }
+        QqConfig.log(this, "op=" + f.op + (f.type.length() > 0 ? " t=" + f.type : ""));
         if (f.seq > 0) seq = Long.valueOf(f.seq);
 
         switch (f.op) {
             case QqProtocol.OP_HELLO: {
                 int interval = f.d == null ? 30000 : f.d.optInt("heartbeat_interval", 30000);
+                QqConfig.log(this, "HELLO 心跳间隔=" + interval + "ms");
                 try {
                     s.send(QqProtocol.identify(token, QqProtocol.FULL_INTENTS));
                 } catch (Throwable ignored) {}
@@ -192,9 +209,19 @@ public class QqBotService extends Service {
                 return;
             case QqProtocol.OP_DISPATCH:
                 if ("READY".equals(f.type)) {
-                    QqConfig.log(this, "READY");
+                    // 记下机器人自己的 ID 与 session：用来核对「App 连的是不是
+                    // 你在 QQ 里聊的那个机器人」，也是控制台显示在线与否的凭据。
+                    String botId = "";
+                    String session = "";
+                    if (f.d != null) {
+                        org.json.JSONObject u = f.d.optJSONObject("user");
+                        if (u != null) botId = u.optString("id", "");
+                        session = f.d.optString("session_id", "");
+                    }
+                    QqConfig.log(this, "READY bot=" + botId
+                            + (session.length() > 8 ? " session=" + session.substring(0, 8) : ""));
                     startEventProbe();
-                    status("已就绪（连接建立，等待消息）");
+                    status("已就绪（bot " + botId + "，等待消息）");
                     return;
                 }
                 onDispatch(s, f);
@@ -204,14 +231,37 @@ public class QqBotService extends Service {
         }
     }
 
+    /**
+     * 心跳线程。
+     *
+     * <p>官方网关约 90 秒收不到心跳就会断开（日志里那次 89 秒的
+     * connection abort 正是这个）。以前这里只发不记，发没发出去、
+     * 有没有被 ACK 完全看不见。现在每次发送与 ACK 都留痕；连续两拍
+     * 没有 ACK 就主动重连，而不是等服务器踢。
+     */
     private void startHeartbeat(final QqSocket s, final int intervalMs) {
+        final int iv = Math.max(5000, intervalMs);
+        lastAckAt = System.currentTimeMillis();
         new Thread(new Runnable() {
             public void run() {
+                // 第一拍要等满一个间隔再发：官方 SDK 用 setInterval，
+                // 之前在 HELLO 后立刻发了一个 seq=null 的心跳，属于抢跑。
                 while (running && s.isOpen()) {
+                    sleep(iv);
+                    if (!s.isOpen()) return;
                     try {
+                        hbSent++;
+                        QqConfig.log(QqBotService.this, "心跳 #" + hbSent + " 发送 seq=" + seq);
                         s.send(QqProtocol.heartbeat(seq));
-                    } catch (Throwable ignored) {}
-                    sleep(Math.max(5000, intervalMs));
+                    } catch (Throwable e) {
+                        QqConfig.log(QqBotService.this, "心跳发送失败：" + e.getMessage());
+                    }
+                    if (s.isOpen() && System.currentTimeMillis() - lastAckAt > iv * 2L) {
+                        QqConfig.log(QqBotService.this, "心跳超时（已发 " + hbSent
+                                + "，ACK " + hbAck + "），主动重连");
+                        s.close();
+                        return;
+                    }
                 }
             }
         }, "qq-heartbeat").start();
