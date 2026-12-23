@@ -35,6 +35,8 @@ public final class AppBackup {
             for (Map.Entry<String, ?> e : all.entrySet()) {
                 String k = e.getKey();
                 if (C.KEY_API_KEY.equals(k)) continue;
+                // 本机用量统计与崩溃标记不跟着备份走
+                if (k.startsWith("usage_") || "last_crash".equals(k)) continue;
                 Object v = e.getValue();
                 if (v instanceof Boolean) settings.put(k, v);
                 else if (v instanceof Integer) settings.put(k, v);
@@ -77,6 +79,12 @@ public final class AppBackup {
      *
      * @return 0 表示成功，否则为错误说明
      */
+    /** prefs 里是 long 类型的键。 */
+    private static boolean isLongKey(String k) {
+        return "usage_prompt".equals(k) || "usage_completion".equals(k)
+                || "updater_last_ts".equals(k) || "care_muted_until".equals(k);
+    }
+
     public static String importAll(Context ctx, String json) {
         try {
             JSONObject root = new JSONObject(json);
@@ -95,7 +103,11 @@ public final class AppBackup {
                     String k = it.next();
                     Object v = settings.opt(k);
                     if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
-                    else if (v instanceof Integer) ed.putInt(k, (Integer) v);
+                    else if (v instanceof Integer) {
+                        // 原本是 long 的键（JSON 解析回来会变小成 int）必须按 long 写回
+                        if (isLongKey(k)) ed.putLong(k, ((Integer) v).longValue());
+                        else ed.putInt(k, (Integer) v);
+                    }
                     else if (v instanceof Long) ed.putLong(k, (Long) v);
                     else if (v instanceof Double) ed.putFloat(k, ((Double) v).floatValue());
                     else ed.putString(k, String.valueOf(v));
