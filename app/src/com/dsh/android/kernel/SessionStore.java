@@ -416,6 +416,9 @@ public final class SessionStore {
             com.dsh.android.kernel.SecureStore.putKey(e, cur.apiKey);
             e.putString(com.dsh.android.kernel.C.KEY_MODEL, cur.model);
             e.putString(com.dsh.android.kernel.C.KEY_REASONING, cur.level);
+            e.putString(com.dsh.android.kernel.C.KEY_API_FORMAT,
+                    "responses".equals(cur.format) ? com.dsh.android.kernel.C.FORMAT_RESPONSES
+                                                   : com.dsh.android.kernel.C.FORMAT_CHAT);
         }
         e.apply();
     }

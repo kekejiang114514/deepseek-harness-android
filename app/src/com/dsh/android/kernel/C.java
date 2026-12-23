@@ -3,7 +3,7 @@ package com.dsh.android.kernel;
 /** 全局常量与配置。 */
 public final class C {
     public static final String APP_NAME = "DShAndroid";
-    public static final String VERSION = "1.7-beta3";
+    public static final String VERSION = "1.7-beta4";
 
     // DeepSeek 默认端点
     public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
@@ -17,6 +17,10 @@ public final class C {
     public static final String KEY_MODEL = "model";
     /** 推理强度：替代温度，最终映射到 max_tokens（DeepSeek reasoner 不支持 temperature）。 */
     public static final String KEY_REASONING = "reasoning_level";
+    /** 接口格式：chat = /chat/completions，responses = /responses（OpenAI Responses API）。 */
+    public static final String KEY_API_FORMAT = "api_format";
+    public static final String FORMAT_CHAT = "chat";
+    public static final String FORMAT_RESPONSES = "responses";
 
     /** 六档，从低到高。 */
     public static final String LEVEL_OFF = "off";

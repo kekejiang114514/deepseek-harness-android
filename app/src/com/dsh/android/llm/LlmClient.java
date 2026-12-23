@@ -147,9 +147,58 @@ public final class LlmClient {
 
     /** 非流式 chat（用于需要精确 tool_calls 的场景，保留兼容）。 */
     public Result chat(JSONArray messages, JSONArray tools) throws Exception {
+        if ("responses".equals(apiFormat)) {
+            JSONObject body = buildResponsesBody(messages, tools, false);
+            String json = post("/responses", body.toString());
+            return parseNonStreamResponses(json);
+        }
         JSONObject body = buildBody(messages, tools, false);
         String json = post("/chat/completions", body.toString());
         return parseNonStream(json);
+    }
+
+    /** 非流式 /responses 的解析（output 数组）。 */
+    private Result parseNonStreamResponses(String json) throws Exception {
+        JSONObject resp = new JSONObject(json);
+        Result r = new Result();
+        JSONArray out = resp.optJSONArray("output");
+        if (out != null) {
+            for (int i = 0; i < out.length(); i++) {
+                JSONObject item = out.optJSONObject(i);
+                if (item == null) continue;
+                String type = item.optString("type", "");
+                if ("message".equals(type)) {
+                    JSONArray content = item.optJSONArray("content");
+                    if (content != null) {
+                        for (int k = 0; k < content.length(); k++) {
+                            JSONObject part = content.optJSONObject(k);
+                            if (part == null) continue;
+                            String t = part.optString("text", "");
+                            if (t.length() > 0) r.content += t;
+                        }
+                    }
+                } else if ("function_call".equals(type)) {
+                    r.toolCalls.add(new ToolCall(item.optString("call_id", item.optString("id", "")),
+                            item.optString("name", ""), item.optString("arguments", "{}")));
+                } else if ("reasoning".equals(type)) {
+                    JSONArray summary = item.optJSONArray("summary");
+                    if (summary != null) {
+                        for (int k = 0; k < summary.length(); k++) {
+                            JSONObject s = summary.optJSONObject(k);
+                            if (s != null) r.reasoning += s.optString("text", "");
+                        }
+                    }
+                }
+            }
+        }
+        if (ctx != null) {
+            JSONObject usage = resp.optJSONObject("usage");
+            if (usage != null) {
+                com.dsh.android.kernel.UsageStats.addUsage(ctx,
+                        usage.optLong("input_tokens", 0), usage.optLong("output_tokens", 0));
+            }
+        }
+        return r;
     }
 
     /** 中断探针：返回 true 时尽快结束本次请求。 */
@@ -184,6 +233,7 @@ public final class LlmClient {
      */
     public Result chatStream(JSONArray messages, JSONArray tools, StreamSink sink, Stopper stopper)
             throws Exception {
+        if ("responses".equals(apiFormat)) return chatStreamResponses(messages, tools, sink, stopper);
         JSONObject body = buildBody(messages, tools, true);
         com.dsh.android.kernel.AppLog.i(ctx, "请求", model + " · " + (messages == null ? 0 : messages.length())
                 + " 条消息 · " + (tools == null ? 0 : tools.length()) + " 个工具");
@@ -241,6 +291,342 @@ public final class LlmClient {
         }
     }
 
+
+    // ------------------------------------------------------------ Responses API
+
+    /** chat = /chat/completions；responses = /responses（OpenAI Responses API）。 */
+    private String apiFormat = "chat";
+
+    public void setApiFormat(String fmt) {
+        this.apiFormat = "responses".equalsIgnoreCase(fmt) ? "responses" : "chat";
+    }
+
+    public String apiFormat() { return apiFormat; }
+
+    /** 把 Chat Completions 风格的历史转成 Responses API 的 input 数组。 */
+    private static JSONArray toResponsesInput(JSONArray messages, StringBuilder sysOut) throws Exception {
+        JSONArray input = new JSONArray();
+        if (messages == null) return input;
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject m = messages.optJSONObject(i);
+            if (m == null) continue;
+            String role = m.optString("role", "");
+            if ("system".equals(role)) {
+                String t = m.optString("content", "");
+                if (t.length() > 0) {
+                    if (sysOut.length() > 0) sysOut.append("\n\n");
+                    sysOut.append(t);
+                }
+                continue;
+            }
+            if ("user".equals(role)) {
+                Object c = ChatBody.contentOf(m);
+                JSONObject it = new JSONObject();
+                it.put("role", "user");
+                if (c instanceof String) {
+                    it.put("content", c);
+                } else {
+                    JSONArray old = (JSONArray) c;
+                    JSONArray nb = new JSONArray();
+                    for (int k = 0; k < old.length(); k++) {
+                        JSONObject b = old.optJSONObject(k);
+                        if (b == null) continue;
+                        String bt = b.optString("type", "");
+                        if ("text".equals(bt)) {
+                            JSONObject n1 = new JSONObject();
+                            n1.put("type", "input_text");
+                            n1.put("text", b.optString("text", ""));
+                            nb.put(n1);
+                        } else if ("image_url".equals(bt)) {
+                            JSONObject n2 = new JSONObject();
+                            n2.put("type", "input_image");
+                            JSONObject hu = b.optJSONObject("image_url");
+                            n2.put("image_url", hu == null ? "" : hu.optString("url", ""));
+                            nb.put(n2);
+                        }
+                    }
+                    it.put("content", nb);
+                }
+                input.put(it);
+            } else if ("assistant".equals(role)) {
+                String text = m.optString("content", "");
+                if (text.length() > 0) {
+                    JSONObject it = new JSONObject();
+                    it.put("role", "assistant");
+                    it.put("content", text);
+                    input.put(it);
+                }
+                JSONArray tc = m.optJSONArray("tool_calls");
+                if (tc != null) {
+                    for (int k = 0; k < tc.length(); k++) {
+                        JSONObject t = tc.optJSONObject(k);
+                        if (t == null) continue;
+                        JSONObject fn = t.optJSONObject("function");
+                        JSONObject fc = new JSONObject();
+                        fc.put("type", "function_call");
+                        fc.put("call_id", t.optString("id", ""));
+                        fc.put("name", fn == null ? "" : fn.optString("name", ""));
+                        fc.put("arguments", fn == null ? "{}" : fn.optString("arguments", "{}"));
+                        input.put(fc);
+                    }
+                }
+            } else if ("tool".equals(role)) {
+                JSONObject fo = new JSONObject();
+                fo.put("type", "function_call_output");
+                fo.put("call_id", m.optString("tool_call_id", ""));
+                fo.put("output", m.optString("content", ""));
+                input.put(fo);
+            }
+        }
+        return input;
+    }
+
+    /** 组装 Responses API 请求体。 */
+    private JSONObject buildResponsesBody(JSONArray messages, JSONArray tools, boolean stream)
+            throws Exception {
+        // 与 chat 版本一致：开启联网搜索时只发服务端工具
+        if (ctx != null && model != null && model.contains("deepseek-flash")) {
+            boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
+                    android.content.Context.MODE_PRIVATE).getBoolean("web_search", false);
+            if (on) tools = ChatBody.webTools();
+        }
+        StringBuilder sys = new StringBuilder();
+        JSONArray input = toResponsesInput(messages, sys);
+
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("input", input);
+        if (sys.length() > 0) body.put("instructions", sys.toString());
+        if (maxTokens > 0) body.put("max_output_tokens", maxTokens);
+
+        String effort = com.dsh.android.kernel.C.reasoningEffortFor(reasoningLevel);
+        if (effort != null && effort.length() > 0) {
+            JSONObject re = new JSONObject();
+            re.put("effort", effort);
+            body.put("reasoning", re);
+        }
+
+        if (tools != null && tools.length() > 0) {
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < tools.length(); i++) {
+                JSONObject t = tools.optJSONObject(i);
+                if (t == null) continue;
+                JSONObject fn = t.optJSONObject("function");
+                if (fn != null) {
+                    JSONObject nt = new JSONObject();
+                    nt.put("type", "function");
+                    nt.put("name", fn.optString("name", ""));
+                    if (fn.has("description")) nt.put("description", fn.optString("description", ""));
+                    if (fn.has("parameters")) nt.put("parameters", fn.opt("parameters"));
+                    out.put(nt);
+                } else {
+                    out.put(t);     // 服务端工具（如 deepseek_web_search）原样透传
+                }
+            }
+            if (out.length() > 0) {
+                body.put("tools", out);
+                body.put("tool_choice", "auto");
+            }
+        }
+        body.put("stream", stream);
+        return body;
+    }
+
+    /** 走 /responses 的流式请求。事件格式与 chat/completions 完全不同，单独解析。 */
+    private Result chatStreamResponses(JSONArray messages, JSONArray tools, StreamSink sink,
+                                       Stopper stopper) throws Exception {
+        JSONObject body = buildResponsesBody(messages, tools, true);
+        com.dsh.android.kernel.AppLog.i(ctx, "请求", "[responses] " + model + " · "
+                + (messages == null ? 0 : messages.length()) + " 条消息 · "
+                + (tools == null ? 0 : tools.length()) + " 个工具");
+        HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/responses").openConnection();
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        conn.setRequestProperty("Accept", "text/event-stream");
+        conn.setConnectTimeout(30000);
+        conn.setReadTimeout(120000);
+        conn.setDoOutput(true);
+
+        try {
+            OutputStream os = conn.getOutputStream();
+            os.write(body.toString().getBytes("UTF-8"));
+            os.close();
+
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                String resp = readAll(conn.getErrorStream());
+                String msg = resp;
+                try {
+                    JSONObject e = new JSONObject(resp);
+                    JSONObject er = e.optJSONObject("error");
+                    if (er != null) msg = er.optString("message", resp);
+                } catch (Exception ignored) {}
+                com.dsh.android.kernel.AppLog.i(ctx, "HTTP", code + " " + msg);
+                throw new Exception("HTTP " + code + ": " + msg);
+            }
+            com.dsh.android.kernel.AppLog.i(ctx, "HTTP", "200 开始接收流 (responses)");
+
+            active = conn;
+            Result r = new Result();
+            java.util.HashMap<Integer, Integer> toolIdx = new java.util.HashMap<Integer, Integer>();
+            BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (stopper != null && stopper.stopped()) throw new Cancelled();
+                if (!line.startsWith("data:")) continue;
+                String data = line.substring(5).trim();
+                if (data.length() == 0 || "[DONE]".equals(data)) continue;
+                JSONObject ev;
+                try { ev = new JSONObject(data); } catch (Exception ex) { continue; }
+                String type = ev.optString("type", "");
+
+                if ("response.output_text.delta".equals(type)) {
+                    String d = ev.optString("delta", "");
+                    if (d.length() > 0) {
+                        r.content += d;
+                        if (sink != null) sink.onDelta(d);
+                    }
+                } else if (type.startsWith("response.reasoning") && type.endsWith(".delta")) {
+                    String d = ev.optString("delta", "");
+                    if (d.length() > 0) {
+                        r.reasoning += d;
+                        if (sink != null) sink.onReasoning(d);
+                    }
+                } else if ("response.output_item.added".equals(type)) {
+                    JSONObject item = ev.optJSONObject("item");
+                    if (item != null && "function_call".equals(item.optString("type", ""))) {
+                        int oi = ev.optInt("output_index", 0);
+                        String callId = item.optString("call_id", item.optString("id", ""));
+                        String nm = item.optString("name", "");
+                        String args = item.optString("arguments", "");
+                        if (!toolIdx.containsKey(oi)) {
+                            int ti = r.toolCalls.size();
+                            toolIdx.put(oi, ti);
+                            r.toolCalls.add(new ToolCall(callId, nm, args == null ? "" : args));
+                            if (sink != null) sink.onToolCallStart(ti, callId, nm);
+                        } else {
+                            ToolCall tc = r.toolCalls.get(toolIdx.get(oi));
+                            if (callId.length() > 0) tc.id = callId;
+                            if (nm.length() > 0) tc.name = nm;
+                            if (args != null && args.length() > 0) tc.args = args;
+                        }
+                    }
+                } else if ("response.function_call_arguments.delta".equals(type)) {
+                    int oi = ev.optInt("output_index", 0);
+                    String d = ev.optString("delta", "");
+                    Integer ti = toolIdx.get(oi);
+                    if (ti != null && d.length() > 0) {
+                        r.toolCalls.get(ti).args += d;
+                        if (sink != null) sink.onToolCallDelta(ti, d);
+                    }
+                } else if ("response.function_call_arguments.done".equals(type)) {
+                    int oi = ev.optInt("output_index", 0);
+                    String args = ev.optString("arguments", "");
+                    Integer ti = toolIdx.get(oi);
+                    if (ti != null && args.length() > 0) r.toolCalls.get(ti).args = args;
+                } else if ("response.output_item.done".equals(type)) {
+                    JSONObject item = ev.optJSONObject("item");
+                    if (item != null && "function_call".equals(item.optString("type", ""))) {
+                        int oi = ev.optInt("output_index", 0);
+                        Integer ti = toolIdx.get(oi);
+                        if (ti != null) {
+                            ToolCall tc = r.toolCalls.get(ti);
+                            String cid = item.optString("call_id", "");
+                            if (cid.length() > 0) tc.id = cid;
+                            String nm = item.optString("name", "");
+                            if (nm.length() > 0) tc.name = nm;
+                            String args = item.optString("arguments", "");
+                            if (args.length() > 0) tc.args = args;
+                        }
+                    }
+                } else if ("response.completed".equals(type)) {
+                    JSONObject resp = ev.optJSONObject("response");
+                    if (resp != null && ctx != null) {
+                        JSONObject usage = resp.optJSONObject("usage");
+                        if (usage != null) {
+                            com.dsh.android.kernel.UsageStats.addUsage(ctx,
+                                    usage.optLong("input_tokens", 0),
+                                    usage.optLong("output_tokens", 0));
+                        }
+                    }
+                } else if ("response.failed".equals(type)) {
+                    String msg = "responses 请求失败";
+                    JSONObject resp = ev.optJSONObject("response");
+                    if (resp != null) {
+                        JSONObject er = resp.optJSONObject("error");
+                        if (er != null) msg = er.optString("message", msg);
+                    }
+                    throw new Exception(msg);
+                } else if ("error".equals(type)) {
+                    throw new Exception(ev.optString("message", "responses 请求失败"));
+                }
+            }
+            com.dsh.android.kernel.AppLog.i(ctx, "响应", "[responses] 正文 " + r.content.length() + " 字 · 思考 "
+                    + r.reasoning.length() + " 字 · 工具调用 " + r.toolCalls.size() + " 个"
+                    + (r.toolCalls.isEmpty() ? "" : "（" + r.toolCalls.get(0).name + "…）"));
+            return r;
+        } catch (Cancelled c) {
+            throw c;
+        } catch (java.io.IOException e) {
+            if (stopper != null && stopper.stopped()) throw new Cancelled();
+            throw e;
+        } finally {
+            active = null;
+            try { conn.disconnect(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 非流式 /responses，仅用于 classify 这类短问答。 */
+    private String classifyResponses(String system, String user) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("instructions", system);
+        body.put("input", user);
+        body.put("max_output_tokens", 32);
+        body.put("stream", false);
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                new java.net.URL(baseUrl.replaceAll("/+$", "") + "/responses").openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Authorization", "Bearer " + apiKey);
+            java.io.OutputStream os = c.getOutputStream();
+            os.write(body.toString().getBytes("UTF-8"));
+            os.flush();
+            os.close();
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            JSONObject resp = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+            if (resp.has("output_text")) return resp.optString("output_text", "");
+            JSONArray out = resp.optJSONArray("output");
+            if (out == null) return "";
+            for (int i = 0; i < out.length(); i++) {
+                JSONObject item = out.optJSONObject(i);
+                if (item == null) continue;
+                if (!"message".equals(item.optString("type", ""))) continue;
+                JSONArray content = item.optJSONArray("content");
+                if (content == null) continue;
+                for (int k = 0; k < content.length(); k++) {
+                    JSONObject part = content.optJSONObject(k);
+                    if (part == null) continue;
+                    String t = part.optString("text", "");
+                    if (t.length() > 0) return t;
+                }
+            }
+            return "";
+        } finally {
+            c.disconnect();
+        }
+    }
     private JSONObject buildBody(JSONArray messages, JSONArray tools, boolean stream) throws Exception {
         // DeepSeek 的联网搜索是服务端工具：deepseek-flash 上按需声明。
         // 注意：官方明确「其它工具不能与 deepseek_web_search / deepseek_read_url
@@ -263,6 +649,7 @@ public final class LlmClient {
      * max_tokens 很小，成本与延迟都可以忽略。
      */
     public String classify(String system, String user) throws Exception {
+        if ("responses".equals(apiFormat)) return classifyResponses(system, user);
         org.json.JSONArray msgs = new org.json.JSONArray();
         org.json.JSONObject s1 = new org.json.JSONObject();
         s1.put("role", "system");

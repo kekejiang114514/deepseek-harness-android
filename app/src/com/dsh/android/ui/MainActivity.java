@@ -2375,7 +2375,7 @@ public final class MainActivity extends Activity {
                 addUserBubble(content);
                 shown++;
             } else if ("assistant".equals(role) && content.length() > 0) {
-                // 存过思考过程就补一个思考块（默认展开，完整显示思维链）
+                // 存过思考过程就补一个思考块，默认收起
                 String think = o.optString("reasoning", "");
                 if (think.length() > 0) {
                     ThinkingBlock tb = new ThinkingBlock(this, think);
@@ -2384,6 +2384,7 @@ public final class MainActivity extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT);
                     tlp.setMargins(dp(2), dp(6), dp(2), dp(2));
                     tb.setLayoutParams(tlp);
+                    tb.collapse();
                     messages.addView(tb);
                 }
                 addAssistantBubble(content);
@@ -3286,6 +3287,7 @@ public final class MainActivity extends Activity {
         int maxTokens = C.maxTokensFor(level);
 
         client = new LlmClient(this, base, key, model, maxTokens);
+        client.setApiFormat(sp.getString(C.KEY_API_FORMAT, C.FORMAT_CHAT));
         // 强度不是「输出多长」，是「想多深」。要真的发给接口才算数。
         client.setReasoningLevel(level);
         com.dsh.android.kernel.UsageStats.addRequest(this);
@@ -4234,6 +4236,11 @@ public final class MainActivity extends Activity {
             public void onDelta(final String delta) {
                 runOnUiThread(new Runnable() {
                     public void run() {
+                        // 开始出正文：把还在展开的思考块收起来，只留「思考 · N 字」
+                        if (liveThinking != null) {
+                            liveThinking.collapse();
+                            liveThinking = null;
+                        }
                         // 上一段在工具调用处已收尾，这里才是新一段的开头
                         if (streamingView == null) {
                             streamingBuf.setLength(0);
@@ -4268,6 +4275,10 @@ public final class MainActivity extends Activity {
             public void onToolCall(final String name, final String args) {
                 runOnUiThread(new Runnable() {
                     public void run() {
+                        if (liveThinking != null) {
+                            liveThinking.collapse();
+                            liveThinking = null;
+                        }
                         // 先把这段文字定稿，工具行/卡片才会排在它下面
                         closeTextSegment();
                         com.dsh.android.kernel.AppLog.i(MainActivity.this, "工具调用", name + " " + oneLine(args, 300));
