@@ -26,9 +26,23 @@ public final class UsageStats {
         if (prompt <= 0 && completion <= 0) return;
         SharedPreferences sp = prefs(c);
         sp.edit()
-                .putLong(K_PROMPT, sp.getLong(K_PROMPT, 0L) + Math.max(0, prompt))
-                .putLong(K_COMPLETION, sp.getLong(K_COMPLETION, 0L) + Math.max(0, completion))
+                .putLong(K_PROMPT, getLong(sp, K_PROMPT) + Math.max(0, prompt))
+                .putLong(K_COMPLETION, getLong(sp, K_COMPLETION) + Math.max(0, completion))
                 .apply();
+    }
+
+    /** 安全读取 long：导入备份或旧版本可能把同一个键存成 Integer/String，直接 getLong 会抛 ClassCastException。 */
+    private static long getLong(SharedPreferences sp, String key) {
+        try {
+            Object v = sp.getAll().get(key);
+            if (v instanceof Long) return (Long) v;
+            if (v instanceof Integer) return ((Integer) v).longValue();
+            if (v instanceof Float) return ((Float) v).longValue();
+            if (v instanceof String) {
+                try { return Long.parseLong(((String) v).trim()); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
     }
 
     public static int requests(Context c) {
@@ -36,11 +50,11 @@ public final class UsageStats {
     }
 
     public static long promptTokens(Context c) {
-        return prefs(c).getLong(K_PROMPT, 0L);
+        return getLong(prefs(c), K_PROMPT);
     }
 
     public static long completionTokens(Context c) {
-        return prefs(c).getLong(K_COMPLETION, 0L);
+        return getLong(prefs(c), K_COMPLETION);
     }
 
     public static long totalTokens(Context c) {
