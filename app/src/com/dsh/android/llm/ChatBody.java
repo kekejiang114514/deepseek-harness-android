@@ -64,6 +64,32 @@ public final class ChatBody {
         return blocks;
     }
 
+    /**
+     * 追加 DeepSeek 服务端联网搜索工具。
+     *
+     * <p>官方 "Web Tools"：在 tools 里声明 type 为 deepseek_web_search /
+     * deepseek_read_url 的条目后，模型会自行决定是否联网搜索、打开链接，
+     * 搜索与抓取都在服务端完成，客户端不需要实现任何执行逻辑。
+     * 目前文档要求用 deepseek-flash 模型。
+     */
+    public static JSONArray withWebTools(JSONArray tools) throws Exception {
+        JSONArray out = new JSONArray();
+        if (tools != null) {
+            for (int i = 0; i < tools.length(); i++) out.put(tools.opt(i));
+        }
+        for (int i = 0; i < out.length(); i++) {
+            org.json.JSONObject t = out.optJSONObject(i);
+            if (t != null && "deepseek_web_search".equals(t.optString("type", ""))) return out;
+        }
+        org.json.JSONObject w = new org.json.JSONObject();
+        w.put("type", "deepseek_web_search");
+        out.put(w);
+        org.json.JSONObject r = new org.json.JSONObject();
+        r.put("type", "deepseek_read_url");
+        out.put(r);
+        return out;
+    }
+
     public static JSONObject build(String model, JSONArray messages, JSONArray tools,
                                    boolean stream, int maxTokens,
                                    String effort, boolean thinkingOff) throws Exception {

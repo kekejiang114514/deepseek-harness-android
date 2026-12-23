@@ -345,7 +345,8 @@ public class QqBotService extends Service {
             QqConfig.log(this, "生成完成，长度 " + out.length());
 
             SessionStore sessions = new SessionStore(this);
-            sessions.importSession("QQ · " + prompt.substring(0, Math.min(12, prompt.length())),
+            if (QqConfig.keepHistory(this))
+                sessions.importSession("QQ · " + prompt.substring(0, Math.min(12, prompt.length())),
                     "QQ 机器人", history);
         } catch (Throwable e) {
             QqConfig.log(this, "生成异常：" + e.getMessage());

@@ -13,11 +13,18 @@ public final class SessionMeta {
     public final long updatedAt;
     /** 所属分组；空串表示未分组。 */
     public final String group;
+    /** 是否置顶；置顶的排在最前面。 */
+    public final boolean pinned;
 
     public SessionMeta(String id, String title, long updatedAt, String group) {
+        this(id, title, updatedAt, group, false);
+    }
+
+    public SessionMeta(String id, String title, long updatedAt, String group, boolean pinned) {
         this.id = id == null ? "" : id;
         this.title = title == null ? "" : title;
         this.updatedAt = updatedAt;
         this.group = group == null ? "" : group;
+        this.pinned = pinned;
     }
 }
