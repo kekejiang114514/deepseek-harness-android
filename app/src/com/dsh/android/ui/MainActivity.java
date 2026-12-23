@@ -68,7 +68,6 @@ public final class MainActivity extends Activity {
     private LinearLayout drawer;
     private LinearLayout drawerList;
     /** 侧边栏搜索框 */
-    private android.widget.EditText drawerSearch;
     /** 多选管理：选中集合与底部操作条 */
     private boolean selectMode = false;
     private final java.util.Set<String> selectedIds = new java.util.HashSet<String>();
@@ -1792,27 +1791,11 @@ public final class MainActivity extends Activity {
         topRow.addView(folderBtn, fp);
         d.addView(topRow);
 
-        // 搜索框 + 多选入口
+        // 多选入口（搜索对话已移除）
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setGravity(Gravity.END);
         searchRow.setPadding(0, dp(10), 0, 0);
-
-        drawerSearch = new android.widget.EditText(this);
-        drawerSearch.setHint("搜索对话内容…");
-        drawerSearch.setTextSize(13);
-        drawerSearch.setTextColor(Theme.text());
-        drawerSearch.setHintTextColor(Theme.caption());
-        drawerSearch.setSingleLine(true);
-        drawerSearch.setBackground(Theme.round(Theme.surface2(), Theme.R_MD, this));
-        drawerSearch.setPadding(dp(12), dp(9), dp(12), dp(9));
-        drawerSearch.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            public void afterTextChanged(android.text.Editable s) { refreshDrawer(); }
-        });
-        searchRow.addView(drawerSearch, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView manageBtn = new TextView(this);
         manageBtn.setText("多选");
@@ -1906,7 +1889,7 @@ public final class MainActivity extends Activity {
         drawerList.removeAllViews();
         drawerList.setPadding(dp(4), dp(2), dp(4), dp(20));
 
-        final List<SessionMeta> list = filterSessions(sessions.listSessions());
+        final List<SessionMeta> list = sessions.listSessions();
         final String cur = sessions.currentId();
         final List<String> groups = sessions.listGroups();
         java.util.List<com.dsh.android.kernel.SessionGroups.Bucket> buckets =
@@ -2105,33 +2088,6 @@ public final class MainActivity extends Activity {
             }
         }));
         lastMenu = MiniMenu.show(this, anchor, group, items);
-    }
-
-    /** 搜索：标题或消息内容命中即保留。 */
-    private List<SessionMeta> filterSessions(List<SessionMeta> all) {
-        String q = drawerSearch == null ? "" : drawerSearch.getText().toString().trim();
-        if (q.length() == 0) return all;
-        String ql = q.toLowerCase(java.util.Locale.US);
-        List<SessionMeta> out = new java.util.ArrayList<SessionMeta>();
-        for (int i = 0; i < all.size(); i++) {
-            SessionMeta m = all.get(i);
-            if (m.title != null && m.title.toLowerCase(java.util.Locale.US).contains(ql)) {
-                out.add(m);
-                continue;
-            }
-            try {
-                JSONArray hist = sessions.loadHistory(m.id);
-                boolean hit = false;
-                for (int k = 0; k < hist.length() && !hit; k++) {
-                    JSONObject o = hist.optJSONObject(k);
-                    if (o == null) continue;
-                    String c = o.optString("content", "");
-                    if (c.toLowerCase(java.util.Locale.US).contains(ql)) hit = true;
-                }
-                if (hit) out.add(m);
-            } catch (Throwable ignored) {}
-        }
-        return out;
     }
 
     /** 进入 / 退出多选模式。 */
@@ -2419,7 +2375,7 @@ public final class MainActivity extends Activity {
                 addUserBubble(content);
                 shown++;
             } else if ("assistant".equals(role) && content.length() > 0) {
-                // 存过思考过程就补一个折叠块，默认收起
+                // 存过思考过程就补一个思考块（默认展开，完整显示思维链）
                 String think = o.optString("reasoning", "");
                 if (think.length() > 0) {
                     ThinkingBlock tb = new ThinkingBlock(this, think);
@@ -2428,7 +2384,6 @@ public final class MainActivity extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT);
                     tlp.setMargins(dp(2), dp(6), dp(2), dp(2));
                     tb.setLayoutParams(tlp);
-                    tb.collapse();
                     messages.addView(tb);
                 }
                 addAssistantBubble(content);
@@ -3560,9 +3515,13 @@ public final class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
+                    com.dsh.android.kernel.AppLog.i(MainActivity.this, "发送",
+                            oneLine(text, 200) + (sentImages != null && sentImages.length() > 0
+                                    ? "（+" + sentImages.length() + " 张图片）" : ""));
                     loop.run(hist, text, sink(), false, false, sentImages);
                     commitPath(sessId, allHist, hist, pathFrom, startLeaf);
                 } catch (final Throwable t) {
+                    com.dsh.android.kernel.AppLog.i(MainActivity.this, "错误", "请求失败：" + t);
                     runOnUiThread(new Runnable() {
                         public void run() {
                             addAssistantBubble("请求失败：" + t.getMessage());
@@ -4311,6 +4270,7 @@ public final class MainActivity extends Activity {
                     public void run() {
                         // 先把这段文字定稿，工具行/卡片才会排在它下面
                         closeTextSegment();
+                        com.dsh.android.kernel.AppLog.i(MainActivity.this, "工具调用", name + " " + oneLine(args, 300));
                         // ui.ask 的视觉就是那张选项卡片，不用再插一行工具日志
                         runToolCount++;
                         toolStartAt = System.currentTimeMillis();
@@ -4325,6 +4285,8 @@ public final class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     public void run() {
                         boolean ok = result == null || !result.contains("\"ok\":false");
+                        com.dsh.android.kernel.AppLog.i(MainActivity.this, "工具结果",
+                                name + (ok ? " ✓ " : " ✗ ") + oneLine(result, 400));
                         ToolPill pill = takePill(name);
                         ComputerSheet.finish(curStep, ok, result,
                                 Math.max(0, System.currentTimeMillis() - toolStartAt));
@@ -4355,6 +4317,7 @@ public final class MainActivity extends Activity {
             public void onError(final String msg) {
                 runOnUiThread(new Runnable() {
                     public void run() {
+                        com.dsh.android.kernel.AppLog.i(MainActivity.this, "错误", String.valueOf(msg));
                         closeTextSegment();
                         addAssistantBubble("出错了：" + msg);
                         scrollBottom();
@@ -4366,6 +4329,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     public void run() {
                         // 压缩点就是新的分段点：后面的文字不该再接在压缩前的气泡上
+                        com.dsh.android.kernel.AppLog.i(MainActivity.this, "压缩", r.describe());
                         closeTextSegment();
                         addNotice("↻ " + r.describe());
                         scrollBottomIfPinned();
@@ -4382,6 +4346,13 @@ public final class MainActivity extends Activity {
      * 后面新增的工具行和选择卡片会排在旧气泡之后，而流式文字还会继续写进
      * 那个旧气泡（位置在卡片上方），读起来就乱了。收尾后下一段会新起一个块。
      */
+    /** 日志用：压成一行并截断。 */
+    private static String oneLine(String s, int max) {
+        if (s == null) return "";
+        String t = s.replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
+        return t.length() <= max ? t : t.substring(0, max) + "…";
+    }
+
     private void closeTextSegment() {
         if (streamingView == null) return;
         if (streamingView.text().length() == 0) {

@@ -1446,6 +1446,9 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         else if (page == 17) pageQq(bodyBox);
         else if (page == 18) pageRunLog(bodyBox);
         else if (page == 19) pageQqLog(bodyBox);
+        else if (page == 20) pageAddProvider(bodyBox);
+        else if (page == 21) pageAuthMethod(bodyBox);
+        else if (page == 22) pageProviderConfig(bodyBox);
         else pageAbout(bodyBox);
     }
 
@@ -1940,8 +1943,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
             if (i < profiles.items().size() - 1) listCard.addView(divider());
         }
         listCard.addView(divider());
-        listCard.addView(actionRow("＋ 从预设添加服务商", new View.OnClickListener() {
-            public void onClick(View v) { pickPresetProvider(store, profiles); }
+        listCard.addView(actionRow("＋ 添加 AI 服务商", new View.OnClickListener() {
+            public void onClick(View v) { gotoPage(20); }
         }));
         listCard.addView(divider());
         listCard.addView(actionRow("＋ 新增配置", new View.OnClickListener() {
@@ -2473,6 +2476,307 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 });
             }
         }, "log-export").start();
+    }
+
+    // ------------------------------------------------------------ 添加 AI 服务商
+
+    /** id, 名称, 说明, 默认地址, 自动追加 /v1, 图标色, 图标字符, 短名 */
+    private static final String[][] AI_PROVIDERS = {
+            {"openai", "OpenAI / Compatible API",
+                    "支持 Codex、DeepSeek、Moonshot、Groq 等兼容厂商",
+                    "https://api.openai.com", "1", "#0EA5E9", "O", "OpenAI"},
+            {"anthropic", "Anthropic / Compatible API",
+                    "支持 Claude 及兼容 Anthropic 协议的服务商",
+                    "https://api.anthropic.com", "1", "#D97757", "A", "Anthropic"},
+            {"gemini", "Google Gemini",
+                    "支持 Gemini 系列及 Google AI Studio",
+                    "https://generativelanguage.googleapis.com/v1beta/openai", "0", "#4E8DF5", "G", "Gemini"},
+            {"xai", "xAI (Grok)",
+                    "支持 Grok 系列模型",
+                    "https://api.x.ai", "1", "#111827", "x", "Grok"},
+            {"kimi", "Kimi Code",
+                    "Kimi Coding Plan —— 使用 Kimi 账号登录",
+                    "https://api.moonshot.cn", "1", "#5B5BD6", "K", "Kimi"},
+            {"openrouter", "OpenRouter",
+                    "聚合 GPT、Claude、Gemini、Llama 等主流模型",
+                    "https://openrouter.ai/api", "1", "#22C55E", "R", "OpenRouter"},
+    };
+
+    private static final String[][] VOICE_PROVIDERS = {
+            {"elevenlabs", "ElevenLabs", "高质量语音合成与语音克隆"},
+            {"deepgram", "Deepgram", "实时语音识别"},
+    };
+
+    private String addProvShort = "OpenAI";
+    private String addProvHost = "https://api.openai.com";
+    private boolean addProvAutoV1 = true;
+
+    /** 圆角方块里的单字母图标。 */
+    private TextView glyphBox(String glyph, String colorHex) {
+        TextView tv = new TextView(this);
+        tv.setText(glyph);
+        tv.setTextSize(15);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setGravity(Gravity.CENTER);
+        int color = 0xFF0EA5E9;
+        try {
+            color = (int) (Long.parseLong(colorHex.replace("#", ""), 16) | 0xFF000000L);
+        } catch (Throwable ignored) {}
+        tv.setBackground(Theme.round(color, Theme.R_MD, this));
+        tv.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        return tv;
+    }
+
+    /** 服务商行：图标 + 标题 + 说明 + ›。 */
+    private View providerRow(String title, String sub, String glyph, String color,
+                             View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(12), dp(12));
+        row.setBackground(pressable());
+        row.setOnClickListener(click);
+
+        row.addView(glyphBox(glyph, color));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(15);
+        t.setTextColor(Theme.text());
+        col.addView(t);
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextSize(12);
+        s.setTextColor(Theme.caption());
+        s.setPadding(0, dp(3), 0, 0);
+        col.addView(s);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(12);
+        row.addView(col, lp);
+
+        TextView chev = new TextView(this);
+        chev.setText("›");
+        chev.setTextSize(20);
+        chev.setTextColor(Theme.caption());
+        row.addView(chev);
+        return row;
+    }
+
+    /** 第 20 页：添加 AI 服务商（选服务商）。 */
+    private void pageAddProvider(LinearLayout body) {
+        body.addView(sectionLabel("选择 AI 服务商"));
+        LinearLayout c = card();
+        for (int i = 0; i < AI_PROVIDERS.length; i++) {
+            final String[] p = AI_PROVIDERS[i];
+            c.addView(providerRow(p[1], p[2], p[6], p[5], new View.OnClickListener() {
+                public void onClick(View v) {
+                    addProvShort = p[7];
+                    addProvHost = p[3];
+                    addProvAutoV1 = "1".equals(p[4]);
+                    gotoPage(21);
+                }
+            }));
+            if (i < AI_PROVIDERS.length - 1) c.addView(divider());
+        }
+        body.addView(c);
+        body.addView(hintRow("你可以添加同一服务商的多个实例（例如工作和个人账户）。"
+                + "OpenAI 和 Anthropic 也支持兼容的第三方端点——选择匹配的协议后再设置自定义 API Base URL。"));
+
+        body.addView(sectionLabel("语音对话提供商"));
+        LinearLayout c2 = card();
+        for (int i = 0; i < VOICE_PROVIDERS.length; i++) {
+            final String[] v = VOICE_PROVIDERS[i];
+            c2.addView(providerRow(v[1], v[2], v[1].substring(0, 1), "#64748B",
+                    new View.OnClickListener() {
+                        public void onClick(View x) { toast("语音对话功能暂未支持"); }
+                    }));
+            if (i < VOICE_PROVIDERS.length - 1) c2.addView(divider());
+        }
+        body.addView(c2);
+        body.addView(hintRow("语音对话暂未支持，以上选项仅作占位。"));
+    }
+
+    /** 第 21 页：选择身份验证方式（API Key / OAuth）。 */
+    private void pageAuthMethod(LinearLayout body) {
+        body.addView(sectionLabel("选择身份验证方式"));
+        LinearLayout c = card();
+        c.addView(providerRow("API Key",
+                "支持 OpenAI 官方 API 与兼容的第三方端点",
+                "⚿", "#64748B", new View.OnClickListener() {
+                    public void onClick(View v) { gotoPage(22); }
+                }));
+        c.addView(divider());
+        c.addView(providerRow("OAuth", "使用 " + addProvShort + " 账号登录",
+                "◉", "#64748B", new View.OnClickListener() {
+                    public void onClick(View v) {
+                        toast("OAuth 登录暂未接入，请先用 API Key");
+                    }
+                }));
+        body.addView(c);
+        body.addView(hintRow("选择与你账户匹配的身份验证方式。OAuth 通过服务商的网页流程登录；"
+                + "API Key 使用账户面板里的密钥。"));
+    }
+
+    /** 第 22 页：配置服务商（标识 / 凭证 / 端点 / API FORMAT）。 */
+    private void pageProviderConfig(LinearLayout body) {
+        // ---- 标识 ----
+        body.addView(sectionLabel("标识"));
+        LinearLayout c1 = card();
+        c1.addView(fieldLabel("标签"));
+        final EditText etTag = fieldInput(addProvShort, false, "例如 OpenAI");
+        c1.addView(etTag);
+        c1.addView(divider());
+        c1.addView(hintRow("标签会显示在服务商列表和模型选择器里。"));
+        body.addView(c1);
+
+        // ---- 凭证 ----
+        body.addView(sectionLabel("凭证"));
+        LinearLayout c2 = card();
+        c2.addView(fieldLabel("API Key"));
+        LinearLayout keyRow = new LinearLayout(this);
+        keyRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyRow.setGravity(Gravity.CENTER_VERTICAL);
+        keyRow.setPadding(dp(14), dp(4), dp(10), dp(6));
+
+        final EditText etKey = new EditText(this);
+        etKey.setHint("sk-...");
+        etKey.setTextSize(14);
+        etKey.setSingleLine(true);
+        etKey.setTextColor(Theme.text());
+        etKey.setHintTextColor(Theme.caption());
+        etKey.setBackground(Theme.round(Theme.surface2(), Theme.R_LG, this));
+        etKey.setPadding(dp(12), dp(11), dp(12), dp(11));
+        etKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyRow.addView(etKey, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView eye = new TextView(this);
+        eye.setText("👁");
+        eye.setTextSize(16);
+        eye.setTextColor(Theme.caption());
+        eye.setPadding(dp(10), dp(8), dp(6), dp(8));
+        eye.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean hidden = ((etKey.getInputType() & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0);
+                etKey.setInputType(InputType.TYPE_CLASS_TEXT
+                        | (hidden ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                                  : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                etKey.setSelection(etKey.getText().length());
+            }
+        });
+        keyRow.addView(eye);
+        c2.addView(keyRow);
+        c2.addView(divider());
+        c2.addView(hintRow("密钥只保存在本机的配置档案里。"));
+        body.addView(c2);
+
+        // ---- 端点 ----
+        body.addView(sectionLabel("端点"));
+        LinearLayout c3 = card();
+        c3.addView(fieldLabel("自定义 API 地址（可选）"));
+        final EditText etHost = fieldInput(addProvHost, false, "https://api.example.com");
+        c3.addView(etHost);
+        c3.addView(divider());
+
+        LinearLayout v1row = new LinearLayout(this);
+        v1row.setOrientation(LinearLayout.HORIZONTAL);
+        v1row.setGravity(Gravity.CENTER_VERTICAL);
+        v1row.setPadding(dp(16), dp(12), dp(14), dp(12));
+        LinearLayout v1col = new LinearLayout(this);
+        v1col.setOrientation(LinearLayout.VERTICAL);
+        TextView v1t = new TextView(this);
+        v1t.setText("自动追加 \"/v1\"");
+        v1t.setTextSize(15);
+        v1t.setTextColor(Theme.text());
+        v1col.addView(v1t);
+        TextView v1s = new TextView(this);
+        v1s.setText("\"/v1\" 会自动追加 —— 只填主机部分即可。");
+        v1s.setTextSize(12);
+        v1s.setTextColor(Theme.caption());
+        v1s.setPadding(0, dp(3), 0, 0);
+        v1col.addView(v1s);
+        v1row.addView(v1col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Toggle v1sw = new Toggle(this);
+        v1sw.setChecked(addProvAutoV1);
+        v1row.addView(v1sw);
+        c3.addView(v1row);
+        c3.addView(divider());
+        c3.addView(hintRow("留空使用默认端点。\"/v1\" 会自动追加 —— 只填主机部分。"));
+        body.addView(c3);
+
+        // ---- API FORMAT ----
+        body.addView(sectionLabel("API FORMAT"));
+        LinearLayout c4 = card();
+        c4.addView(fieldLabel("接口格式"));
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setPadding(dp(14), dp(6), dp(14), dp(10));
+
+        TextView seg1 = new TextView(this);
+        seg1.setText("✓ Chat Completions");
+        seg1.setTextSize(13);
+        seg1.setTextColor(Theme.link());
+        seg1.setBackground(Theme.round(Theme.primarySoft(), Theme.R_MD, this));
+        seg1.setPadding(dp(12), dp(8), dp(12), dp(8));
+        seg.addView(seg1);
+
+        TextView seg2 = new TextView(this);
+        seg2.setText("Responses API");
+        seg2.setTextSize(13);
+        seg2.setTextColor(Theme.caption());
+        seg2.setPadding(dp(12), dp(8), dp(12), dp(8));
+        seg2.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                toast("Responses API 暂不支持，当前使用 Chat Completions");
+            }
+        });
+        seg.addView(seg2);
+        c4.addView(seg);
+        c4.addView(divider());
+        c4.addView(hintRow("标准的 /v1/chat/completions 格式，兼容大多数 OpenAI 兼容服务。"));
+        body.addView(c4);
+
+        // ---- 添加按钮 ----
+        TextView add = new TextView(this);
+        add.setText("添加 AI 服务商");
+        add.setTextSize(15);
+        add.setGravity(Gravity.CENTER);
+        add.setPadding(dp(16), dp(15), dp(16), dp(15));
+        add.setTextColor(Theme.onPrimary());
+        add.setBackground(Theme.round(Theme.primary(), Theme.R_XL, this));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.setMargins(0, dp(16), 0, dp(8));
+        add.setLayoutParams(blp);
+        add.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String tag = etTag.getText().toString().trim();
+                if (tag.length() == 0) tag = addProvShort;
+                String host = etHost.getText().toString().trim();
+                if (host.length() == 0) host = addProvHost;
+                while (host.endsWith("/")) host = host.substring(0, host.length() - 1);
+                if (v1sw.isChecked() && !host.endsWith("/v1")) host = host + "/v1";
+                String key = etKey.getText().toString().trim();
+                if (key.length() == 0) { toast("请先填写 API Key"); return; }
+
+                com.dsh.android.kernel.SessionStore store =
+                        new com.dsh.android.kernel.SessionStore(SettingsActivity.this);
+                com.dsh.android.kernel.Profiles profiles = store.profiles();
+                if (profiles.nameTaken(tag, -1)) { toast("已有同名配置"); return; }
+                profiles.add(new com.dsh.android.kernel.Profiles.Profile(tag, host, key, "", "medium"));
+                store.saveProfiles(profiles);
+                com.dsh.android.kernel.AppLog.i(SettingsActivity.this, "配置",
+                        "添加 AI 服务商：" + tag + " → " + host);
+                toast("已添加服务商：" + tag);
+                gotoPage(1);
+            }
+        });
+        body.addView(add);
     }
 
     private void pageAbout(LinearLayout body) {
@@ -3112,6 +3416,9 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         if (page == 12) return "内置虚拟机";
         if (page == 18) return "运行日志";
         if (page == 19) return "QQ 连接日志";
+        if (page == 20) return "添加 AI 服务商";
+        if (page == 21) return "认证方式";
+        if (page == 22) return "配置 " + addProvShort;
         return Texts.t(this, "settings");
     }
 

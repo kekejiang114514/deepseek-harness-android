@@ -185,6 +185,8 @@ public final class LlmClient {
     public Result chatStream(JSONArray messages, JSONArray tools, StreamSink sink, Stopper stopper)
             throws Exception {
         JSONObject body = buildBody(messages, tools, true);
+        com.dsh.android.kernel.AppLog.i(ctx, "请求", model + " · " + (messages == null ? 0 : messages.length())
+                + " 条消息 · " + (tools == null ? 0 : tools.length()) + " 个工具");
         HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/chat/completions").openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
@@ -208,8 +210,10 @@ public final class LlmClient {
                     JSONObject er = e.optJSONObject("error");
                     if (er != null) msg = er.optString("message", resp);
                 } catch (Exception ignored) {}
+                com.dsh.android.kernel.AppLog.i(ctx, "HTTP", code + " " + msg);
                 throw new Exception("HTTP " + code + ": " + msg);
             }
+            com.dsh.android.kernel.AppLog.i(ctx, "HTTP", "200 开始接收流");
 
             active = conn;
             Result r = new Result();
@@ -221,6 +225,9 @@ public final class LlmClient {
                 if (!line.startsWith("data:")) continue;
                 handleEvent(line.substring(5).trim(), r, sink);
             }
+            com.dsh.android.kernel.AppLog.i(ctx, "响应", "正文 " + r.content.length() + " 字 · 思考 "
+                    + r.reasoning.length() + " 字 · 工具调用 " + r.toolCalls.size() + " 个"
+                    + (r.toolCalls.isEmpty() ? "" : "（" + r.toolCalls.get(0).name + "…）"));
             return r;
         } catch (Cancelled c) {
             throw c;
