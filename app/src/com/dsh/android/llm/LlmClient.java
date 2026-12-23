@@ -47,6 +47,8 @@ public final class LlmClient {
         void onReasoning(String delta);
         void onToolCallStart(int index, String id, String name); // 工具调用开始
         void onToolCallDelta(int index, String argsDelta);       // 工具参数增量
+        /** 服务端联网工具（deepseek_web_search / deepseek_read_url）进度：started=true 开始，false 结束。 */
+        default void onServerToolEvent(boolean started, JSONObject call) {}
     }
 
     private final String baseUrl;
@@ -521,6 +523,9 @@ public final class LlmClient {
                     }
                 } else if ("response.output_item.added".equals(type)) {
                     JSONObject item = ev.optJSONObject("item");
+                    if (item != null && "web_search_call".equals(item.optString("type", ""))) {
+                        if (sink != null) sink.onServerToolEvent(true, item);
+                    }
                     if (item != null && "function_call".equals(item.optString("type", ""))) {
                         int oi = ev.optInt("output_index", 0);
                         String callId = item.optString("call_id", item.optString("id", ""));
@@ -553,6 +558,9 @@ public final class LlmClient {
                     if (ti != null && args.length() > 0) r.toolCalls.get(ti).args = args;
                 } else if ("response.output_item.done".equals(type)) {
                     JSONObject item = ev.optJSONObject("item");
+                    if (item != null && "web_search_call".equals(item.optString("type", ""))) {
+                        if (sink != null) sink.onServerToolEvent(false, item);
+                    }
                     if (item != null && "function_call".equals(item.optString("type", ""))) {
                         int oi = ev.optInt("output_index", 0);
                         Integer ti = toolIdx.get(oi);
@@ -785,10 +793,12 @@ public final class LlmClient {
                 com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
                         "服务端工具 " + call.optString("type", "") + " "
                                 + (action == null ? "" : action.toString()));
+                if (sink != null) sink.onServerToolEvent(true, call);
             } else if ("call_completed".equals(et) && call != null) {
                 com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
                         "服务端工具完成 " + call.optString("type", "")
                                 + " status=" + call.optString("status", ""));
+                if (sink != null) sink.onServerToolEvent(false, call);
             }
         }
         String fr = first.optString("finish_reason", "");
