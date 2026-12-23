@@ -19,7 +19,7 @@ import java.util.Locale;
 public final class AppLog {
 
     private static final String FILE = "run.log";
-    private static final int MAX_LINES = 400;
+    private static final int MAX_LINES = 1500;
 
     private AppLog() {}
 
