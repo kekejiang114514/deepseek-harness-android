@@ -35,7 +35,10 @@ public final class MarketActivity extends Activity {
     /** 缓存：进过一次就不再重复拉 3MB 索引。 */
     private static List<MarketClient.Item> CACHE;
 
-    private static final int SHOW_LIMIT = 60;
+    /** 每页条数。一次性渲染几百条会卡主线程，所以分页。 */
+    private static final int PAGE_SIZE = 20;
+    private int page = 0;
+    private String lastQuery = "";
 
     private final List<MarketClient.Item> all = new ArrayList<MarketClient.Item>();
     private final List<MarketClient.Item> shown = new ArrayList<MarketClient.Item>();
@@ -207,6 +210,10 @@ public final class MarketActivity extends Activity {
         shown.clear();
 
         String key = q == null ? "" : q.trim().toLowerCase();
+        if (!key.equals(lastQuery)) {
+            lastQuery = key;
+            page = 0;      // 换了搜索词就回到第一页
+        }
         for (int i = 0; i < all.size(); i++) {
             MarketClient.Item it = all.get(i);
             if (key.length() > 0) {
@@ -215,15 +222,57 @@ public final class MarketActivity extends Activity {
                 if (hay.indexOf(key) < 0) continue;
             }
             shown.add(it);
-            if (shown.size() >= SHOW_LIMIT) break;
         }
 
-        status.setText("共 " + all.size() + " 个可装插件"
-                + (hiddenCount > 0 ? "（已隐藏 " + hiddenCount + " 个界面类）" : "")
-                + (shown.size() < all.size() ? " · 显示前 " + shown.size() + " 个" : ""));
+        int pages = Math.max(1, (shown.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (page >= pages) page = pages - 1;
+        if (page < 0) page = 0;
+        int from = page * PAGE_SIZE;
+        int to = Math.min(shown.size(), from + PAGE_SIZE);
 
-        for (int i = 0; i < shown.size(); i++) {
+        status.setText("共 " + shown.size() + " 个可装插件"
+                + (hiddenCount > 0 ? "（已隐藏 " + hiddenCount + " 个界面类）" : "")
+                + " · 第 " + (page + 1) + "/" + pages + " 页");
+
+        for (int i = from; i < to; i++) {
             listBox.addView(row(shown.get(i)));
+        }
+
+        // 分页条
+        if (pages > 1) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPadding(0, dp(8), 0, dp(16));
+
+            TextView prev = new TextView(this);
+            prev.setText("‹ 上一页");
+            prev.setTextSize(13);
+            prev.setTextColor(page > 0 ? Theme.link() : Theme.caption());
+            prev.setPadding(dp(8), dp(8), dp(12), dp(8));
+            if (page > 0) prev.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { page--; render(lastQuery); }
+            });
+            bar.addView(prev);
+
+            TextView mid = new TextView(this);
+            mid.setText((page + 1) + " / " + pages);
+            mid.setTextSize(12);
+            mid.setTextColor(Theme.caption());
+            mid.setPadding(dp(8), 0, dp(8), 0);
+            bar.addView(mid);
+
+            TextView next = new TextView(this);
+            next.setText("下一页 ›");
+            next.setTextSize(13);
+            next.setTextColor(page < pages - 1 ? Theme.link() : Theme.caption());
+            next.setPadding(dp(12), dp(8), dp(8), dp(8));
+            if (page < pages - 1) next.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { page++; render(lastQuery); }
+            });
+            bar.addView(next);
+
+            listBox.addView(bar);
         }
         if (shown.isEmpty()) {
             TextView empty = new TextView(this);
