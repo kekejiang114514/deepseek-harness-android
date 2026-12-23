@@ -1449,6 +1449,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         else if (page == 20) pageAddProvider(bodyBox);
         else if (page == 21) pageAuthMethod(bodyBox);
         else if (page == 22) pageProviderConfig(bodyBox);
+        else if (page == 23) pageFontSize(bodyBox);
         else pageAbout(bodyBox);
     }
 
@@ -1798,6 +1799,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                                         name,
                                         base.length() == 0 ? C.DEFAULT_BASE_URL : base,
                                         key, model == null ? "" : model, src.level);
+                        p.format = src.format;
                         if (isNew) profiles.add(p);
                         else profiles.update(idx, p);
                         store.saveProfiles(profiles);
@@ -1909,7 +1911,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
             row.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     if (activeNow) {
-                        editProfile(store, profiles, idx);
+                        openConfigPage(idx);
                         return;
                     }
                     profiles.setActive(idx);
@@ -1922,7 +1924,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 public boolean onLongClick(View v) {
                     List<MiniMenu.Item> items = new java.util.ArrayList<MiniMenu.Item>();
                     items.add(MiniMenu.Item.of("编辑", new Runnable() {
-                        public void run() { editProfile(store, profiles, idx); }
+                        public void run() { openConfigPage(idx); }
                     }));
                     items.add(MiniMenu.Item.of("删除", new Runnable() {
                         public void run() {
@@ -1945,10 +1947,6 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         listCard.addView(divider());
         listCard.addView(actionRow("＋ 添加 AI 服务商", new View.OnClickListener() {
             public void onClick(View v) { gotoPage(20); }
-        }));
-        listCard.addView(divider());
-        listCard.addView(actionRow("＋ 新增配置", new View.OnClickListener() {
-            public void onClick(View v) { editProfile(store, profiles, -1); }
         }));
         body.addView(listCard);
         body.addView(hintRow("每份配置各自保存地址、密钥与模型。聊天页标题下方的模型弹层里也能直接切换。"));
@@ -2262,21 +2260,11 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 new String[]{Theme.MODE_SYSTEM, Theme.MODE_LIGHT, Theme.MODE_DARK},
                 new String[]{"跟随系统", "浅色", "深色"}, null));
 
-        // 字体大小：改 fontScale 后重建本页，新字号立即生效
+        // 字体大小：独立页面（实时预览 + 拖动滑块）
         uiCard.addView(divider());
-        uiCard.addView(segmentRow("字体大小",
-                new HintFn() {
-                    public String get() { return "全应用文字大小；「跟随系统」使用系统设置"; }
-                },
-                new ValueIO() {
-                    public String get() { return FontScale.keyOf(SettingsActivity.this); }
-                    public void set(String k) {
-                        FontScale.set(SettingsActivity.this, k);
-                        FontScale.apply(SettingsActivity.this);
-                        recreate();
-                    }
-                },
-                FontScale.KEYS, FontScale.LABELS, null));
+        uiCard.addView(actionRow("字体大小", new View.OnClickListener() {
+            public void onClick(View v) { gotoPage(23); }
+        }));
 
         // Android 12+ 才有效：从系统壁纸取色
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -2502,14 +2490,31 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                     "https://openrouter.ai/api", "1", "#22C55E", "R", "OpenRouter"},
     };
 
-    private static final String[][] VOICE_PROVIDERS = {
-            {"elevenlabs", "ElevenLabs", "高质量语音合成与语音克隆"},
-            {"deepgram", "Deepgram", "实时语音识别"},
-    };
 
     private String addProvShort = "OpenAI";
     private String addProvHost = "https://api.openai.com";
     private boolean addProvAutoV1 = true;
+    private String addProvFormat = "chat";
+    /** >=0 表示正在编辑已有配置，-1 表示新增。 */
+    private int editIdx = -1;
+
+    /** 编辑已有配置：打开与「添加 AI 服务商」相同的整页配置页。 */
+    private void openConfigPage(int idx) {
+        com.dsh.android.kernel.SessionStore store =
+                new com.dsh.android.kernel.SessionStore(SettingsActivity.this);
+        com.dsh.android.kernel.Profiles profiles = store.profiles();
+        com.dsh.android.kernel.Profiles.Profile p = profiles.get(idx);
+        String host = p.baseUrl == null ? "" : p.baseUrl;
+        while (host.endsWith("/")) host = host.substring(0, host.length() - 1);
+        boolean v1 = host.endsWith("/v1");
+        if (v1) host = host.substring(0, host.length() - 3);
+        addProvShort = p.name == null ? "" : p.name;
+        addProvHost = host;
+        addProvAutoV1 = v1;
+        addProvFormat = "responses".equals(p.format) ? "responses" : "chat";
+        editIdx = idx;
+        gotoPage(22);
+    }
 
     /** 圆角方块里的单字母图标。 */
     private TextView glyphBox(String glyph, String colorHex) {
@@ -2576,6 +2581,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                     addProvShort = p[7];
                     addProvHost = p[3];
                     addProvAutoV1 = "1".equals(p[4]);
+                    addProvFormat = "chat";
+                    editIdx = -1;
                     gotoPage(21);
                 }
             }));
@@ -2585,18 +2592,19 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         body.addView(hintRow("你可以添加同一服务商的多个实例（例如工作和个人账户）。"
                 + "OpenAI 和 Anthropic 也支持兼容的第三方端点——选择匹配的协议后再设置自定义 API Base URL。"));
 
-        body.addView(sectionLabel("语音对话提供商"));
         LinearLayout c2 = card();
-        for (int i = 0; i < VOICE_PROVIDERS.length; i++) {
-            final String[] v = VOICE_PROVIDERS[i];
-            c2.addView(providerRow(v[1], v[2], v[1].substring(0, 1), "#64748B",
-                    new View.OnClickListener() {
-                        public void onClick(View x) { toast("语音对话功能暂未支持"); }
-                    }));
-            if (i < VOICE_PROVIDERS.length - 1) c2.addView(divider());
-        }
+        c2.addView(providerRow("新增配置", "手动填写名称、地址与 API Key，设置与其他服务商相同",
+                "＋", "#64748B", new View.OnClickListener() {
+                    public void onClick(View v) {
+                        addProvShort = "自定义";
+                        addProvHost = "";
+                        addProvAutoV1 = true;
+                        addProvFormat = "chat";
+                        editIdx = -1;
+                        gotoPage(22);
+                    }
+                }));
         body.addView(c2);
-        body.addView(hintRow("语音对话暂未支持，以上选项仅作占位。"));
     }
 
     /** 第 21 页：选择身份验证方式（API Key / OAuth）。 */
@@ -2641,7 +2649,15 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         keyRow.setGravity(Gravity.CENTER_VERTICAL);
         keyRow.setPadding(dp(14), dp(4), dp(10), dp(6));
 
+        final com.dsh.android.kernel.SessionStore st =
+                new com.dsh.android.kernel.SessionStore(SettingsActivity.this);
+        final com.dsh.android.kernel.Profiles.Profile pfOld =
+                editIdx >= 0 ? st.profiles().get(editIdx) : null;
+
         final EditText etKey = new EditText(this);
+        if (pfOld != null && pfOld.apiKey != null && pfOld.apiKey.length() > 0) {
+            etKey.setText(pfOld.apiKey);
+        }
         etKey.setHint("sk-...");
         etKey.setTextSize(14);
         etKey.setSingleLine(true);
@@ -2717,33 +2733,42 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setPadding(dp(14), dp(6), dp(14), dp(10));
 
+        final boolean isResp = "responses".equals(addProvFormat);
         TextView seg1 = new TextView(this);
-        seg1.setText("✓ Chat Completions");
+        seg1.setText(isResp ? "Chat Completions" : "✓ Chat Completions");
         seg1.setTextSize(13);
-        seg1.setTextColor(Theme.link());
-        seg1.setBackground(Theme.round(Theme.primarySoft(), Theme.R_MD, this));
+        seg1.setTextColor(isResp ? Theme.caption() : Theme.link());
+        if (!isResp) seg1.setBackground(Theme.round(Theme.primarySoft(), Theme.R_MD, this));
         seg1.setPadding(dp(12), dp(8), dp(12), dp(8));
+        seg1.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!"chat".equals(addProvFormat)) { addProvFormat = "chat"; fillBody(); }
+            }
+        });
         seg.addView(seg1);
 
         TextView seg2 = new TextView(this);
-        seg2.setText("Responses API");
+        seg2.setText(isResp ? "✓ Responses API" : "Responses API");
         seg2.setTextSize(13);
-        seg2.setTextColor(Theme.caption());
+        seg2.setTextColor(isResp ? Theme.link() : Theme.caption());
+        if (isResp) seg2.setBackground(Theme.round(Theme.primarySoft(), Theme.R_MD, this));
         seg2.setPadding(dp(12), dp(8), dp(12), dp(8));
         seg2.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                toast("Responses API 暂不支持，当前使用 Chat Completions");
+                if (!"responses".equals(addProvFormat)) { addProvFormat = "responses"; fillBody(); }
             }
         });
         seg.addView(seg2);
         c4.addView(seg);
         c4.addView(divider());
-        c4.addView(hintRow("标准的 /v1/chat/completions 格式，兼容大多数 OpenAI 兼容服务。"));
+        c4.addView(hintRow(isResp
+                ? "POST /responses 格式：input / instructions / 流式事件按 OpenAI Responses API 解析。"
+                : "标准的 /v1/chat/completions 格式，兼容大多数 OpenAI 兼容服务。"));
         body.addView(c4);
 
         // ---- 添加按钮 ----
         TextView add = new TextView(this);
-        add.setText("添加 AI 服务商");
+        add.setText(editIdx >= 0 ? "保存修改" : "添加 AI 服务商");
         add.setTextSize(15);
         add.setGravity(Gravity.CENTER);
         add.setPadding(dp(16), dp(15), dp(16), dp(15));
@@ -2767,16 +2792,178 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 com.dsh.android.kernel.SessionStore store =
                         new com.dsh.android.kernel.SessionStore(SettingsActivity.this);
                 com.dsh.android.kernel.Profiles profiles = store.profiles();
-                if (profiles.nameTaken(tag, -1)) { toast("已有同名配置"); return; }
-                profiles.add(new com.dsh.android.kernel.Profiles.Profile(tag, host, key, "", "medium"));
-                store.saveProfiles(profiles);
-                com.dsh.android.kernel.AppLog.i(SettingsActivity.this, "配置",
-                        "添加 AI 服务商：" + tag + " → " + host);
-                toast("已添加服务商：" + tag);
+                if (profiles.nameTaken(tag, editIdx)) { toast("已有同名配置"); return; }
+                if (editIdx >= 0) {
+                    com.dsh.android.kernel.Profiles.Profile old = profiles.get(editIdx);
+                    com.dsh.android.kernel.Profiles.Profile np =
+                            new com.dsh.android.kernel.Profiles.Profile(tag, host, key,
+                                    old.model == null ? "" : old.model, old.level);
+                    np.format = "responses".equals(addProvFormat) ? "responses" : "chat";
+                    profiles.update(editIdx, np);
+                    store.saveProfiles(profiles);
+                    com.dsh.android.kernel.AppLog.i(SettingsActivity.this, "配置",
+                            "修改配置：" + tag + " → " + host + " · " + np.format);
+                    toast("已保存：" + tag);
+                } else {
+                    com.dsh.android.kernel.Profiles.Profile np =
+                            new com.dsh.android.kernel.Profiles.Profile(tag, host, key, "", "medium");
+                    np.format = "responses".equals(addProvFormat) ? "responses" : "chat";
+                    profiles.add(np);
+                    store.saveProfiles(profiles);
+                    com.dsh.android.kernel.AppLog.i(SettingsActivity.this, "配置",
+                            "添加 AI 服务商：" + tag + " → " + host + " · " + np.format);
+                    toast("已添加服务商：" + tag);
+                }
+                editIdx = -1;
                 gotoPage(1);
             }
         });
         body.addView(add);
+    }
+
+    /** 第 23 页：字体大小 —— 预览区实时随滑块变化，底部「跟随系统」开关 + 拖动滑块。 */
+    private void pageFontSize(LinearLayout body) {
+        final String cur = FontScale.keyOf(SettingsActivity.this);
+        final boolean followSys = "sys".equals(cur);
+
+        // ---- 预览 ----
+        LinearLayout pv = new LinearLayout(this);
+        pv.setOrientation(LinearLayout.VERTICAL);
+        pv.setPadding(dp(2), dp(4), dp(2), dp(14));
+
+        LinearLayout bubbleRow = new LinearLayout(this);
+        bubbleRow.setOrientation(LinearLayout.HORIZONTAL);
+        bubbleRow.setGravity(Gravity.END);
+        final TextView bubble = new TextView(this);
+        bubble.setText("预览文字大小");
+        bubble.setTextColor(Theme.text());
+        bubble.setBackground(Theme.round(Theme.surface2(), 18f, this));
+        bubble.setPadding(dp(16), dp(12), dp(16), dp(12));
+        bubbleRow.addView(bubble);
+        pv.addView(bubbleRow);
+
+        final TextView p1 = new TextView(this);
+        p1.setText("你可以拖动滑块来调整字体大小。");
+        p1.setTextColor(Theme.text());
+        p1.setPadding(0, dp(20), 0, 0);
+        pv.addView(p1);
+
+        final TextView p2 = new TextView(this);
+        p2.setText("如果在使用过程中存在问题或建议，可反馈给 DeepSeek 团队。");
+        p2.setTextColor(Theme.text());
+        p2.setPadding(0, dp(14), 0, 0);
+        pv.addView(p2);
+        body.addView(pv);
+
+        // ---- 底部面板 ----
+        LinearLayout panel = card();
+
+        LinearLayout sysRow = new LinearLayout(this);
+        sysRow.setOrientation(LinearLayout.HORIZONTAL);
+        sysRow.setGravity(Gravity.CENTER_VERTICAL);
+        sysRow.setPadding(dp(16), dp(13), dp(14), dp(13));
+        TextView sysT = new TextView(this);
+        sysT.setText("跟随系统");
+        sysT.setTextSize(15);
+        sysT.setTextColor(Theme.text());
+        sysRow.addView(sysT, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final Toggle sysSw = new Toggle(this);
+        sysSw.setChecked(followSys);
+        sysRow.addView(sysSw);
+        panel.addView(sysRow);
+        panel.addView(divider());
+
+        // 滑块行：A —— 刻度/滑块 —— A
+        LinearLayout sliderRow = new LinearLayout(this);
+        sliderRow.setOrientation(LinearLayout.HORIZONTAL);
+        sliderRow.setGravity(Gravity.CENTER_VERTICAL);
+        sliderRow.setPadding(dp(16), dp(6), dp(16), dp(12));
+
+        TextView aSmall = new TextView(this);
+        aSmall.setText("A");
+        aSmall.setTextSize(12);
+        aSmall.setTextColor(Theme.caption());
+        sliderRow.addView(aSmall);
+
+        final android.widget.FrameLayout ff = new android.widget.FrameLayout(this);
+        final TextView knobLabel = new TextView(this);
+        knobLabel.setTextSize(12);
+        knobLabel.setTextColor(Theme.caption());
+        knobLabel.setText(FontSlider.labelAt(FontSlider.indexOf(cur)));
+        ff.addView(knobLabel);
+
+        final FontSlider fs = new FontSlider(this);
+        fs.setIndex(FontSlider.indexOf(cur));
+        android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = dp(22);
+        ff.addView(fs, flp);
+        sliderRow.addView(ff, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView aBig = new TextView(this);
+        aBig.setText("A");
+        aBig.setTextSize(20);
+        aBig.setTextColor(Theme.caption());
+        sliderRow.addView(aBig);
+        panel.addView(sliderRow);
+        body.addView(panel);
+
+        // 当前缩放系数：跟随系统时取系统 fontScale
+        final float[] curScale = {followSys
+                ? android.content.res.Resources.getSystem().getConfiguration().fontScale
+                : FontSlider.scaleAt(FontSlider.indexOf(cur))};
+        final Runnable applyPreview = new Runnable() {
+            public void run() {
+                float k = curScale[0];
+                bubble.setTextSize(17f * k);
+                p1.setTextSize(18f * k);
+                p2.setTextSize(18f * k);
+            }
+        };
+        final Runnable placeLabel = new Runnable() {
+            public void run() {
+                int w = fs.getWidth();
+                if (w <= 0) return;
+                float inset = 18f * getResources().getDisplayMetrics().density;
+                float span = FontSlider.KEYS.length - 1;
+                float x = inset + (w - inset * 2) * (fs.index() / span);
+                float lx = x - knobLabel.getWidth() / 2f;
+                knobLabel.setX(Math.max(0f, Math.min(w - knobLabel.getWidth(), lx)));
+            }
+        };
+        ff.post(placeLabel);
+        applyPreview.run();
+
+        sysSw.setOnChangeListener(new Toggle.OnChange() {
+            public void onChanged(boolean checked) {
+                if (checked) {
+                    FontScale.set(SettingsActivity.this, "sys");
+                    FontScale.apply(SettingsActivity.this);
+                    curScale[0] = android.content.res.Resources.getSystem()
+                            .getConfiguration().fontScale;
+                } else {
+                    String k = FontSlider.keyAt(fs.index());
+                    FontScale.set(SettingsActivity.this, k);
+                    FontScale.apply(SettingsActivity.this);
+                    curScale[0] = FontSlider.scaleAt(fs.index());
+                }
+                applyPreview.run();
+            }
+        });
+
+        fs.setOnChangeListener(new FontSlider.OnChange() {
+            public void onChanged(int i, String key) {
+                if (sysSw.isChecked()) sysSw.setChecked(false);
+                FontScale.set(SettingsActivity.this, key);
+                FontScale.apply(SettingsActivity.this);
+                curScale[0] = FontSlider.scaleAt(i);
+                knobLabel.setText(FontSlider.labelAt(i));
+                applyPreview.run();
+                placeLabel.run();
+            }
+        });
     }
 
     private void pageAbout(LinearLayout body) {
@@ -3418,7 +3605,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         if (page == 19) return "QQ 连接日志";
         if (page == 20) return "添加 AI 服务商";
         if (page == 21) return "认证方式";
-        if (page == 22) return "配置 " + addProvShort;
+        if (page == 22) return editIdx >= 0 ? "编辑配置" : "配置 " + addProvShort;
+        if (page == 23) return "字体大小";
         return Texts.t(this, "settings");
     }
 

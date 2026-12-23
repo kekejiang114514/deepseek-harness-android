@@ -24,6 +24,8 @@ public final class Profiles {
         public String apiKey = "";
         public String model = "";
         public String level = "medium";
+        /** chat = /chat/completions；responses = /responses（OpenAI Responses API）。 */
+        public String format = "chat";
 
         public Profile() {}
 
@@ -36,7 +38,9 @@ public final class Profiles {
         }
 
         public Profile copy() {
-            return new Profile(name, baseUrl, apiKey, model, level);
+            Profile p = new Profile(name, baseUrl, apiKey, model, level);
+            p.format = format;
+            return p;
         }
     }
 
@@ -114,6 +118,7 @@ public final class Profiles {
                 o.put("apiKey", p.apiKey);
                 o.put("model", p.model);
                 o.put("level", p.level);
+                o.put("format", p.format);
                 arr.put(o);
             }
             root.put("profiles", arr);
@@ -132,12 +137,14 @@ public final class Profiles {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
-                    out.items.add(new Profile(
+                    Profile np = new Profile(
                             o.optString("name", ""),
                             o.optString("baseUrl", ""),
                             o.optString("apiKey", ""),
                             o.optString("model", ""),
-                            o.optString("level", "medium")));
+                            o.optString("level", "medium"));
+                    np.format = "responses".equals(o.optString("format", "chat")) ? "responses" : "chat";
+                    out.items.add(np);
                 }
             }
             out.active = Math.max(0, Math.min(root.optInt("active", 0), Math.max(0, out.items.size() - 1)));

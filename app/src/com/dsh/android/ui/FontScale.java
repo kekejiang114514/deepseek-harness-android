@@ -15,9 +15,9 @@ public final class FontScale {
     private static final String SP = "dshandroid";
     private static final String KEY = "font_scale";
 
-    public static final String[] KEYS = {"sys", "small", "std", "large", "xlarge"};
-    public static final String[] LABELS = {"跟随系统", "小", "标准", "大", "特大"};
-    private static final float[] SCALES = {0f, 0.88f, 1f, 1.18f, 1.35f};
+    public static final String[] KEYS = {"sys", "tiny", "small", "std", "medium", "large", "xlarge", "huge"};
+    public static final String[] LABELS = {"跟随系统", "很小", "小", "标准", "偏大", "大", "特大", "超大"};
+    private static final float[] SCALES = {0f, 0.85f, 0.93f, 1f, 1.10f, 1.22f, 1.36f, 1.55f};
 
     private FontScale() {}
 
