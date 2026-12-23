@@ -2387,6 +2387,7 @@ public final class MainActivity extends Activity {
                     tb.collapse();
                     messages.addView(tb);
                 }
+                addServerCallsReplay(o);
                 addAssistantBubble(content);
                 if (o.optBoolean("interrupted", false)) {
                     addIconNotice(IconView.PAUSE, "这段回答被暂停过 · 点右下继续");
@@ -3010,7 +3011,12 @@ public final class MainActivity extends Activity {
     /** 工具调用：可点击展开的折叠卡片（仿 Minis）。 */
     /** 新建一条工具胶囊并登记，等 onToolResult 回来再收尾。 */
     private void addToolPill(String name, String args) {
-        ToolPill pill = new ToolPill(this, friendlyTool(name), summaryOf(args));
+        addNamedPill(name, friendlyTool(name), summaryOf(args));
+    }
+
+    /** 按 key 登记一条胶囊（工具名或服务端搜索），等结束事件来收尾。 */
+    private void addNamedPill(String key, String label, String summary) {
+        ToolPill pill = new ToolPill(this, label, summary);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(2), dp(4), dp(2), dp(4));
@@ -3029,12 +3035,105 @@ public final class MainActivity extends Activity {
         messages.addView(pill);
         pill.animate().alpha(1f).translationY(0).setDuration(160).start();
 
-        java.util.ArrayDeque<ToolPill> q = runningPills.get(name);
+        java.util.ArrayDeque<ToolPill> q = runningPills.get(key);
         if (q == null) {
             q = new java.util.ArrayDeque<ToolPill>();
-            runningPills.put(name, q);
+            runningPills.put(key, q);
         }
         q.addLast(pill);
+    }
+
+    /** 拆出服务端搜索 / 读网页调用里的显示信息：{label, summary, detail, ok}。 */
+    private static String[] serverCallParts(org.json.JSONObject call) {
+        String type = call.optString("type", "");
+        String kind = call.optString("kind", "");
+        org.json.JSONObject action = call.optJSONObject("action");
+        if (action == null) action = call;
+        String actionType = action.optString("type", "");
+        boolean isSearch = kind.contains("search") || type.contains("web_search")
+                || "search".equals(actionType) || action.optJSONArray("queries") != null;
+
+        String label = isSearch ? "联网搜索" : "读取网页";
+        String summary = "";
+        if (isSearch) {
+            org.json.JSONArray qs = action.optJSONArray("queries");
+            if (qs != null && qs.length() > 0) summary = qs.optString(0, "");
+        } else {
+            summary = action.optString("url", action.optString("pattern", ""));
+        }
+        if (summary.length() > 40) summary = summary.substring(0, 40) + "…";
+
+        boolean ok = !"failed".equals(call.optString("status", "")) && !call.has("error");
+        StringBuilder detail = new StringBuilder();
+        org.json.JSONArray src = call.optJSONArray("sources");
+        if (src == null) src = action.optJSONArray("sources");
+        if (src != null) {
+            for (int i = 0; i < src.length() && i < 10; i++) {
+                org.json.JSONObject o = src.optJSONObject(i);
+                if (o == null) continue;
+                String title = o.optString("title", "");
+                String url = o.optString("url", "");
+                detail.append(i + 1).append(". ").append(title.length() > 0 ? title : url)
+                        .append("\n   ").append(url).append("\n");
+            }
+        }
+        org.json.JSONObject page = call.optJSONObject("page");
+        if (page != null) {
+            detail.append(page.optString("title", "")).append("\n")
+                    .append(page.optString("url", ""));
+        }
+        if (!ok) {
+            org.json.JSONObject err = call.optJSONObject("error");
+            if (detail.length() == 0) detail.append("失败");
+            if (err != null) detail.append("\n").append(err.optString("code", ""));
+        }
+        if (detail.length() == 0) detail.append(ok ? "完成" : "失败");
+        return new String[]{label, summary, detail.toString(), ok ? "1" : "0"};
+    }
+
+    /** 服务端联网工具（搜索 / 读网页）的胶囊：开始与结束。 */
+    private void serverPill(boolean started, org.json.JSONObject call) {
+        if (call == null) return;
+        String id = call.optString("id", "");
+        String type = call.optString("type", "");
+        String[] parts = serverCallParts(call);
+        String key = "srv:" + (id.length() > 0 ? id : type + ":" + parts[1]);
+
+        if (started) {
+            closeTextSegment();     // 胶囊要排在此前这段文字下面
+            addNamedPill(key, parts[0], parts[1]);
+            return;
+        }
+
+        boolean ok = "1".equals(parts[3]);
+        ToolPill pill = takePill(key);
+        if (pill != null) pill.finish(ok, parts[2]);
+        com.dsh.android.kernel.AppLog.i(this, "联网搜索",
+                parts[0] + (ok ? " ✓ " : " ✗ ") + parts[1] + " → " + oneLine(parts[2], 300));
+    }
+
+    /** 历史回放：把存下来的 server_tool_calls 也画成胶囊。 */
+    private void addServerCallsReplay(org.json.JSONObject msg) {
+        org.json.JSONArray steps = msg.optJSONArray("server_tool_calls");
+        if (steps == null) return;
+        for (int i = 0; i < steps.length(); i++) {
+            org.json.JSONObject step = steps.optJSONObject(i);
+            if (step == null) continue;
+            org.json.JSONArray calls = step.optJSONArray("calls");
+            if (calls == null) continue;
+            for (int k = 0; k < calls.length(); k++) {
+                org.json.JSONObject call = calls.optJSONObject(k);
+                if (call == null) continue;
+                String[] parts = serverCallParts(call);
+                ToolPill pill = new ToolPill(this, parts[0], parts[1]);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMargins(dp(2), dp(4), dp(2), dp(4));
+                pill.setLayoutParams(lp);
+                messages.addView(pill);
+                pill.finish("1".equals(parts[3]), parts[2]);
+            }
+        }
     }
 
     private ToolPill takePill(String name) {
@@ -4329,6 +4428,20 @@ public final class MainActivity extends Activity {
                     }
                 });
             }
+            @Override
+            public void onServerTool(final boolean started, final org.json.JSONObject call) {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (started && liveThinking != null) {
+                            liveThinking.collapse();
+                            liveThinking = null;
+                        }
+                        serverPill(started, call);
+                        scrollBottomIfPinned();
+                    }
+                });
+            }
+
             public void onToolResult(final String name, final String result) {
                 runOnUiThread(new Runnable() {
                     public void run() {

@@ -23,6 +23,9 @@ public final class AgentLoop {
 
         /** 用户中途暂停：半截内容已保存，界面应给出「继续」入口。 */
         default void onPaused() {}
+
+        /** 服务端联网工具（搜网页 / 读网页）的开始与结束，用于界面上的胶囊。 */
+        default void onServerTool(boolean started, JSONObject call) {}
     }
 
     /** 触发压缩的阈值（估算 token）。留足余量给系统提示词和本轮输出。 */
@@ -176,6 +179,9 @@ public final class AgentLoop {
                             }
                             public void onToolCallDelta(int index, String argsDelta) {
                                 // 参数增量：不打断文本流，累积在 r.toolCalls 中
+                            }
+                            public void onServerToolEvent(boolean started, JSONObject call) {
+                                sink.onServerTool(started, call);
                             }
                         });
                 } catch (LlmClient.Cancelled c) {
