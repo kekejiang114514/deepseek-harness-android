@@ -235,6 +235,12 @@ public final class LlmClient {
     }
 
     private JSONObject buildBody(JSONArray messages, JSONArray tools, boolean stream) throws Exception {
+        // DeepSeek 的联网搜索是服务端工具：deepseek-flash 上按需声明即可。
+        if (ctx != null && model != null && model.contains("deepseek-flash")) {
+            boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
+                    android.content.Context.MODE_PRIVATE).getBoolean("web_search", true);
+            if (on) tools = ChatBody.withWebTools(tools);
+        }
         return ChatBody.build(model, messages, tools, stream, maxTokens,
                 com.dsh.android.kernel.C.reasoningEffortFor(reasoningLevel),
                 com.dsh.android.kernel.C.thinkingOff(reasoningLevel));

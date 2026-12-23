@@ -67,6 +67,12 @@ public final class MainActivity extends Activity {
     private View scrim;
     private LinearLayout drawer;
     private LinearLayout drawerList;
+    /** 侧边栏搜索框 */
+    private android.widget.EditText drawerSearch;
+    /** 多选管理：选中集合与底部操作条 */
+    private boolean selectMode = false;
+    private final java.util.Set<String> selectedIds = new java.util.HashSet<String>();
+    private LinearLayout selectBar;
 
     private volatile boolean running = false;
     /** 本轮是被「暂停」结束的：半截内容还在，可以接着写。 */
@@ -102,6 +108,8 @@ public final class MainActivity extends Activity {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         android.app.ActionBar ab = getActionBar();
         if (ab != null) ab.hide();
+        FontScale.apply(this);
+        com.dsh.android.kernel.AppLog.i(this, "启动", "版本 " + C.VERSION);
         installCrashGuard();
         try {
             boot();
@@ -1784,6 +1792,39 @@ public final class MainActivity extends Activity {
         topRow.addView(folderBtn, fp);
         d.addView(topRow);
 
+        // 搜索框 + 多选入口
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setPadding(0, dp(10), 0, 0);
+
+        drawerSearch = new android.widget.EditText(this);
+        drawerSearch.setHint("搜索对话内容…");
+        drawerSearch.setTextSize(13);
+        drawerSearch.setTextColor(Theme.text());
+        drawerSearch.setHintTextColor(Theme.caption());
+        drawerSearch.setSingleLine(true);
+        drawerSearch.setBackground(Theme.round(Theme.surface2(), Theme.R_MD, this));
+        drawerSearch.setPadding(dp(12), dp(9), dp(12), dp(9));
+        drawerSearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) { refreshDrawer(); }
+        });
+        searchRow.addView(drawerSearch, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView manageBtn = new TextView(this);
+        manageBtn.setText("多选");
+        manageBtn.setTextSize(12);
+        manageBtn.setTextColor(Theme.link());
+        manageBtn.setPadding(dp(12), dp(9), dp(4), dp(9));
+        manageBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { toggleSelectMode(); }
+        });
+        searchRow.addView(manageBtn);
+        d.addView(searchRow);
+
         ScrollView sv = new ScrollView(this);
         drawerList = new LinearLayout(this);
         drawerList.setOrientation(LinearLayout.VERTICAL);
@@ -1791,6 +1832,44 @@ public final class MainActivity extends Activity {
         sv.addView(drawerList);
         d.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 多选操作条（平时隐藏）
+        selectBar = new LinearLayout(this);
+        selectBar.setOrientation(LinearLayout.HORIZONTAL);
+        selectBar.setGravity(Gravity.CENTER_VERTICAL);
+        selectBar.setPadding(dp(6), dp(8), dp(6), dp(8));
+        selectBar.setVisibility(View.GONE);
+
+        TextView pinBtn = new TextView(this);
+        pinBtn.setText("置顶");
+        pinBtn.setTextSize(13);
+        pinBtn.setTextColor(Theme.link());
+        pinBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        pinBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { batchPin(); }
+        });
+        selectBar.addView(pinBtn);
+
+        TextView delBtn = new TextView(this);
+        delBtn.setText("删除");
+        delBtn.setTextSize(13);
+        delBtn.setTextColor(Theme.danger());
+        delBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        delBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { batchDelete(); }
+        });
+        selectBar.addView(delBtn);
+
+        TextView cancelBtn = new TextView(this);
+        cancelBtn.setText("取消");
+        cancelBtn.setTextSize(13);
+        cancelBtn.setTextColor(Theme.caption());
+        cancelBtn.setPadding(dp(10), dp(8), dp(4), dp(8));
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { toggleSelectMode(); }
+        });
+        selectBar.addView(cancelBtn);
+        d.addView(selectBar);
 
         return d;
     }
@@ -1827,7 +1906,7 @@ public final class MainActivity extends Activity {
         drawerList.removeAllViews();
         drawerList.setPadding(dp(4), dp(2), dp(4), dp(20));
 
-        final List<SessionMeta> list = sessions.listSessions();
+        final List<SessionMeta> list = filterSessions(sessions.listSessions());
         final String cur = sessions.currentId();
         final List<String> groups = sessions.listGroups();
         java.util.List<com.dsh.android.kernel.SessionGroups.Bucket> buckets =
@@ -1912,12 +1991,23 @@ public final class MainActivity extends Activity {
                 item.setBackground(Theme.round(sel ? Theme.surface2() : 0x00000000,
                         Theme.R_SM, this));
 
-                // 选中项左侧一条强调条，比整块换色更克制
-                View bar = new View(this);
-                bar.setBackground(Theme.round(sel ? Theme.accent() : 0x00000000, 2, this));
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(3), dp(16));
-                bp.rightMargin = dp(8);
-                item.addView(bar, bp);
+                if (selectMode) {
+                    // 多选模式：左侧一个圆形勾选标记
+                    final boolean on = selectedIds.contains(m.id);
+                    TextView box = new TextView(this);
+                    box.setText(on ? "\u25C9" : "\u25CB");
+                    box.setTextSize(17);
+                    box.setTextColor(on ? Theme.accent() : Theme.caption());
+                    box.setPadding(dp(2), 0, dp(10), 0);
+                    item.addView(box);
+                } else {
+                    // 选中项左侧一条强调条，比整块换色更克制
+                    View bar = new View(this);
+                    bar.setBackground(Theme.round(sel ? Theme.accent() : 0x00000000, 2, this));
+                    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(3), dp(16));
+                    bp.rightMargin = dp(8);
+                    item.addView(bar, bp);
+                }
 
                 TextView t = new TextView(this);
                 t.setText(m.title == null || m.title.length() == 0 ? "新对话" : m.title);
@@ -1928,17 +2018,26 @@ public final class MainActivity extends Activity {
                 item.addView(t, new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                IconView del = new IconView(this, IconView.CLOSE, 13);
-                del.setColor(Theme.caption());
-                del.setAlpha(sel ? 1f : 0.35f);
-                del.setPadding(dp(7), dp(7), dp(7), dp(7));
-                del.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) { confirmDelete(m); }
-                });
-                item.addView(del, new LinearLayout.LayoutParams(dp(24), dp(24)));
+                if (!selectMode) {
+                    IconView del = new IconView(this, IconView.CLOSE, 13);
+                    del.setColor(Theme.caption());
+                    del.setAlpha(sel ? 1f : 0.35f);
+                    del.setPadding(dp(7), dp(7), dp(7), dp(7));
+                    del.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) { confirmDelete(m); }
+                    });
+                    item.addView(del, new LinearLayout.LayoutParams(dp(24), dp(24)));
+                }
 
                 item.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) { switchTo(m.id); }
+                    public void onClick(View v) {
+                        if (selectMode) {
+                            if (!selectedIds.remove(m.id)) selectedIds.add(m.id);
+                            refreshDrawer();
+                        } else {
+                            switchTo(m.id);
+                        }
+                    }
                 });
                 item.setOnLongClickListener(new View.OnLongClickListener() {
                     public boolean onLongClick(View v) {
@@ -2008,10 +2107,81 @@ public final class MainActivity extends Activity {
         lastMenu = MiniMenu.show(this, anchor, group, items);
     }
 
+    /** 搜索：标题或消息内容命中即保留。 */
+    private List<SessionMeta> filterSessions(List<SessionMeta> all) {
+        String q = drawerSearch == null ? "" : drawerSearch.getText().toString().trim();
+        if (q.length() == 0) return all;
+        String ql = q.toLowerCase(java.util.Locale.US);
+        List<SessionMeta> out = new java.util.ArrayList<SessionMeta>();
+        for (int i = 0; i < all.size(); i++) {
+            SessionMeta m = all.get(i);
+            if (m.title != null && m.title.toLowerCase(java.util.Locale.US).contains(ql)) {
+                out.add(m);
+                continue;
+            }
+            try {
+                JSONArray hist = sessions.loadHistory(m.id);
+                boolean hit = false;
+                for (int k = 0; k < hist.length() && !hit; k++) {
+                    JSONObject o = hist.optJSONObject(k);
+                    if (o == null) continue;
+                    String c = o.optString("content", "");
+                    if (c.toLowerCase(java.util.Locale.US).contains(ql)) hit = true;
+                }
+                if (hit) out.add(m);
+            } catch (Throwable ignored) {}
+        }
+        return out;
+    }
+
+    /** 进入 / 退出多选模式。 */
+    private void toggleSelectMode() {
+        selectMode = !selectMode;
+        selectedIds.clear();
+        if (selectBar != null) selectBar.setVisibility(selectMode ? View.VISIBLE : View.GONE);
+        refreshDrawer();
+    }
+
+    /** 批量置顶。 */
+    private void batchPin() {
+        if (selectedIds.isEmpty()) { Snack.show(this, "先勾选会话"); return; }
+        for (String id : new java.util.ArrayList<String>(selectedIds)) {
+            sessions.setPinned(id, true);
+        }
+        Snack.show(this, "已置顶 " + selectedIds.size() + " 个会话");
+        toggleSelectMode();
+    }
+
+    /** 批量删除。 */
+    private void batchDelete() {
+        if (selectedIds.isEmpty()) { Snack.show(this, "先勾选会话"); return; }
+        final int n = selectedIds.size();
+        new AppDialog.Builder(this)
+                .setTitle("删除 " + n + " 个会话")
+                .setMessage("删除后无法恢复。")
+                .setPositiveButton("删除", Theme.danger(), new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        for (String id : new java.util.ArrayList<String>(selectedIds)) {
+                            sessions.deleteSession(id);
+                        }
+                        Snack.show(MainActivity.this, "已删除 " + n + " 个会话");
+                        toggleSelectMode();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     /** 长按会话：弹出右键式小菜单，「移到分组」再展开三级列表。 */
     private void showGroupMenu(final SessionMeta m, final View anchor) {
         final List<String> groups = sessions.listGroups();
         List<MiniMenu.Item> items = new java.util.ArrayList<MiniMenu.Item>();
+        items.add(MiniMenu.Item.of(m.pinned ? "取消置顶" : "置顶", new Runnable() {
+            public void run() {
+                sessions.setPinned(m.id, !m.pinned);
+                refreshDrawer();
+            }
+        }));
         items.add(MiniMenu.Item.of("重命名", new Runnable() {
             public void run() {
                 promptForName("重命名会话", m.title, new NameSink() {

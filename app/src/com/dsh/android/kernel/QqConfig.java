@@ -81,6 +81,15 @@ public final class QqConfig {
         return sp(ctx).getBoolean("allow_group", true);
     }
 
+    /** 是否把 QQ 对话存进本机会话记录。 */
+    public static boolean keepHistory(Context ctx) {
+        return sp(ctx).getBoolean("keep_history", true);
+    }
+
+    public static void setKeepHistory(Context ctx, boolean on) {
+        sp(ctx).edit().putBoolean("keep_history", on).apply();
+    }
+
     public static boolean allowC2c(Context ctx) {
         return sp(ctx).getBoolean("allow_c2c", true);
     }

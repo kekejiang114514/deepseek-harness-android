@@ -177,11 +177,13 @@ public final class SessionStore {
             JSONObject m = index.optJSONObject(i);
             if (m == null) continue;
             list.add(new SessionMeta(m.optString("id"), m.optString("title", "新对话"),
-                    m.optLong("updatedAt", 0), m.optString("group", "")));
+                    m.optLong("updatedAt", 0), m.optString("group", ""),
+                    m.optBoolean("pinned", false)));
         }
-        // 倒序
+        // 置顶在前，其余按更新时间倒序
         java.util.Collections.sort(list, new java.util.Comparator<SessionMeta>() {
             public int compare(SessionMeta a, SessionMeta b) {
+                if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
                 return Long.compare(b.updatedAt, a.updatedAt);
             }
         });
@@ -241,6 +243,21 @@ public final class SessionStore {
     }
 
     /** 把会话移到某个分组；传空串表示移出分组。 */
+    /** 置顶 / 取消置顶。 */
+    public void setPinned(String id, boolean pinned) {
+        JSONArray idx = loadIndex();
+        try {
+            for (int i = 0; i < idx.length(); i++) {
+                JSONObject m = idx.getJSONObject(i);
+                if (id.equals(m.optString("id"))) {
+                    m.put("pinned", pinned);
+                    break;
+                }
+            }
+            sp.edit().putString("index", idx.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
     public void setGroup(String id, String group) {
         JSONArray idx = loadIndex();
         try {

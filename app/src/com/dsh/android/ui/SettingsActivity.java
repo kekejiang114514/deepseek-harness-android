@@ -56,6 +56,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
     private static final int REQ_STORAGE = 1001;
     private static final int REQ_IMPORT = 1002;
     private static final int REQ_EXPORT = 1003;
+    private static final int REQ_SETTINGS_EXPORT = 1004;
+    private static final int REQ_SETTINGS_IMPORT = 1005;
     private boolean pendingDeviceScope = false;
     private LinearLayout scopeShell;
 
@@ -106,6 +108,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
 
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        FontScale.apply(this);
         // 去掉系统 ActionBar，只保留页面内自绘的返回栏
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         android.app.ActionBar ab = getActionBar();
@@ -693,6 +696,20 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                     }
                 },
                 new String[]{"on", "off"}, new String[]{"允许", "禁止"}, null));
+        scope.addView(divider());
+        scope.addView(segmentRow("保存聊天记录",
+                new HintFn() {
+                    public String get() { return "QQ 里的对话是否存进本应用的会话记录"; }
+                },
+                new ValueIO() {
+                    public String get() {
+                        return com.dsh.android.kernel.QqConfig.keepHistory(SettingsActivity.this) ? "on" : "off";
+                    }
+                    public void set(String k) {
+                        com.dsh.android.kernel.QqConfig.setKeepHistory(SettingsActivity.this, "on".equals(k));
+                    }
+                },
+                new String[]{"on", "off"}, new String[]{"保留", "不保留"}, null));
         body.addView(scope);
 
         body.addView(sectionLabel("最近收到的来源"));
@@ -1132,6 +1149,96 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         dangerCard.addView(divider());
         dangerCard.addView(hintRow("只影响本机的会话记录，不影响 API Key、插件与凭据库。"));
         body.addView(dangerCard);
+
+        body.addView(sectionLabel("应用设置备份"));
+        LinearLayout backupCard = card();
+        backupCard.addView(actionRow("导出应用设置", new View.OnClickListener() {
+            public void onClick(View v) { pickSettingsExport(); }
+        }));
+        backupCard.addView(divider());
+        backupCard.addView(actionRow("导入应用设置", new View.OnClickListener() {
+            public void onClick(View v) { pickSettingsImport(); }
+        }));
+        backupCard.addView(divider());
+        backupCard.addView(hintRow("备份包含：设置参数、API Key、各套接口配置、QQ 机器人、"
+                + "MCP 与定时任务。\n"
+                + "注意：为便于跨设备恢复，API Key 与 QQ AppSecret 在备份文件中是明文，"
+                + "请妥善保管该文件。导入会覆盖当前同名设置。"));
+        body.addView(backupCard);
+    }
+
+    private void pickSettingsExport() {
+        String name = "dshandroid-settings-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm",
+                java.util.Locale.US).format(new java.util.Date()) + ".json";
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.setType("application/json");
+        i.putExtra(android.content.Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(i, REQ_SETTINGS_EXPORT);
+        } catch (Throwable t) {
+            toast("没有可用的文件保存位置");
+        }
+    }
+
+    private void pickSettingsImport() {
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(android.content.Intent.EXTRA_MIME_TYPES,
+                new String[]{"application/json", "text/plain", "application/octet-stream"});
+        try {
+            startActivityForResult(i, REQ_SETTINGS_IMPORT);
+        } catch (Throwable t) {
+            toast("没有可用的文件选择器");
+        }
+    }
+
+    private void doSettingsExport(final android.net.Uri uri) {
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try {
+                    org.json.JSONObject all = com.dsh.android.kernel.AppBackup.exportAll(SettingsActivity.this);
+                    java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+                    if (os == null) throw new Exception("无法写入");
+                    os.write(all.toString().getBytes("UTF-8"));
+                    os.flush();
+                    os.close();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String e2 = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (e2 != null) toast("导出失败：" + e2);
+                        else toast("已导出应用设置");
+                    }
+                });
+            }
+        }, "backup-export").start();
+    }
+
+    private void doSettingsImport(final android.net.Uri uri) {
+        new Thread(new Runnable() {
+            public void run() {
+                byte[] data = null;
+                try { data = readBytes(uri); } catch (Throwable ignored) {}
+                String err = (data == null) ? "读不到这个文件"
+                        : com.dsh.android.kernel.AppBackup.importAll(SettingsActivity.this,
+                                new String(data, java.nio.charset.StandardCharsets.UTF_8));
+                // 导入后刷新主题与字号
+                final String ferr = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (ferr != null) {
+                            toast("导入失败：" + ferr);
+                        } else {
+                            toast("已导入应用设置");
+                            fillBody();
+                        }
+                    }
+                });
+            }
+        }, "backup-import").start();
     }
 
     private void pickImport() {
@@ -1169,6 +1276,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         android.net.Uri uri = data.getData();
         if (req == REQ_IMPORT) doImport(uri);
         else if (req == REQ_EXPORT) doExport(uri);
+        else if (req == REQ_SETTINGS_EXPORT) doSettingsExport(uri);
+        else if (req == REQ_SETTINGS_IMPORT) doSettingsImport(uri);
     }
 
     private void doImport(final android.net.Uri uri) {
@@ -1301,6 +1410,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
+        rootScroll = sv;
         bodyBox = new LinearLayout(this);
         bodyBox.setOrientation(LinearLayout.VERTICAL);
         bodyBox.setPadding(dp(16), dp(4), dp(16), dp(40));
@@ -1365,7 +1475,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         c.addView(menuRow(IconView.BOOKMARK, "长期记忆", "AI 跨对话记住的事实，可查看与编辑", 14));
         c.addView(menuRow(IconView.REFRESH, "定时任务", "到点自动执行一条提示词", 15));
         c.addView(menuRow(IconView.PLUGIN, "MCP 服务器", "接入外部工具服务器（HTTP）", 16));
-        c.addView(menuRow(IconView.GLOBE, "QQ 机器人", "接入官方 QQ 机器人（试验中）", 17));
+        c.addView(menuRow(IconView.GLOBE, "QQ 机器人", "接入官方 QQ 机器人", 17));
         c.addView(menuRow(IconView.BOOKMARK, "数据管理", "导入 / 导出对话记录、清空历史", 13));
         c.addView(divider());
         c.addView(menuRow(IconView.INFO, Texts.t(this, "about"), Texts.t(this, "sub_about"), 5));
@@ -1613,8 +1723,21 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 .show();
     }
 
+    private ScrollView rootScroll;
+    /** 每个设置页记住滚动位置：从子页返回时回到原处，而不是跳回顶部。 */
+    private final int[] scrollByPage = new int[32];
+
     private void gotoPage(int target) {
+        if (rootScroll != null && page >= 0 && page < scrollByPage.length) {
+            scrollByPage[page] = rootScroll.getScrollY();
+        }
         page = target;
+        final int restore = (target >= 0 && target < scrollByPage.length) ? scrollByPage[target] : 0;
+        if (rootScroll != null) {
+            rootScroll.post(new Runnable() {
+                public void run() { if (rootScroll != null) rootScroll.scrollTo(0, restore); }
+            });
+        }
         if (titleView != null) titleView.setText(pageTitle());
         fillBody();
         bodyBox.setAlpha(0f);
@@ -1790,6 +1913,20 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
      * 现在按能力分组：屏幕操作、悬浮窗、上下文记忆，以后新增的能力也加在这里。
      */
     private void pageFeatures(LinearLayout body) {
+        // ---- 联网搜索 ----
+        body.addView(sectionLabel("联网搜索"));
+        LinearLayout webCard = card();
+        webCard.addView(switchRow("DeepSeek 联网搜索", "模型自行决定是否搜索；需使用 deepseek-flash 模型",
+                sp.getBoolean("web_search", true),
+                new CompoundCallback() {
+                    public void onChanged(boolean checked) {
+                        sp.edit().putBoolean("web_search", checked).apply();
+                    }
+                }));
+        body.addView(webCard);
+        body.addView(hintRow("开启后，对话请求里会声明 deepseek_web_search / deepseek_read_url 两个服务端工具，"
+                + "由 DeepSeek 服务端执行搜索与网页读取，应用侧不执行。"));
+
         // ---- 屏幕操作 ----
         body.addView(sectionLabel("屏幕操作"));
         LinearLayout a11yCard = card();
@@ -2017,6 +2154,22 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 new String[]{Theme.MODE_SYSTEM, Theme.MODE_LIGHT, Theme.MODE_DARK},
                 new String[]{"跟随系统", "浅色", "深色"}, null));
 
+        // 字体大小：改 fontScale 后重建本页，新字号立即生效
+        uiCard.addView(divider());
+        uiCard.addView(segmentRow("字体大小",
+                new HintFn() {
+                    public String get() { return "全应用文字大小；「跟随系统」使用系统设置"; }
+                },
+                new ValueIO() {
+                    public String get() { return FontScale.keyOf(SettingsActivity.this); }
+                    public void set(String k) {
+                        FontScale.set(SettingsActivity.this, k);
+                        FontScale.apply(SettingsActivity.this);
+                        recreate();
+                    }
+                },
+                FontScale.KEYS, FontScale.LABELS, null));
+
         // Android 12+ 才有效：从系统壁纸取色
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             uiCard.addView(divider());
@@ -2079,6 +2232,33 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
 
     // ------------------------------------------------------------ 关于
 
+    /** 显示运行日志：最近 300 行，可复制、可清空。 */
+    private void showRunLog() {
+        String log = com.dsh.android.kernel.AppLog.tail(this, 300);
+        if (log.trim().length() == 0) log = "（暂无运行日志）";
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(log);
+        tv.setTextSize(11);
+        tv.setTextColor(Theme.text2());
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+
+        new AppDialog.Builder(this)
+                .setTitle("运行日志")
+                .setView(sv)
+                .setPositiveButton("清空", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        com.dsh.android.kernel.AppLog.clear(SettingsActivity.this);
+                        toast("已清空运行日志");
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
     private void pageAbout(LinearLayout body) {
         // ---- 版本 ----
         body.addView(sectionLabel("版本"));
@@ -2086,6 +2266,10 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         verCard.addView(row("当前版本", null, new Fmt() {
             public String get() { return C.VERSION; }
         }, null, false));
+        verCard.addView(divider());
+        verCard.addView(actionRow("运行日志", new View.OnClickListener() {
+            public void onClick(View v) { showRunLog(); }
+        }));
         body.addView(verCard);
 
         // ---- 更新 ----
