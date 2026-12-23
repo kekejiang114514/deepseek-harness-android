@@ -72,15 +72,8 @@ public final class ChatBody {
      * 搜索与抓取都在服务端完成，客户端不需要实现任何执行逻辑。
      * 目前文档要求用 deepseek-flash 模型。
      */
-    public static JSONArray withWebTools(JSONArray tools) throws Exception {
+    public static JSONArray webTools() throws Exception {
         JSONArray out = new JSONArray();
-        if (tools != null) {
-            for (int i = 0; i < tools.length(); i++) out.put(tools.opt(i));
-        }
-        for (int i = 0; i < out.length(); i++) {
-            org.json.JSONObject t = out.optJSONObject(i);
-            if (t != null && "deepseek_web_search".equals(t.optString("type", ""))) return out;
-        }
         org.json.JSONObject w = new org.json.JSONObject();
         w.put("type", "deepseek_web_search");
         out.put(w);

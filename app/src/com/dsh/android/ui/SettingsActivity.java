@@ -647,9 +647,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
             public void onClick(View v) { testQq(); }
         }));
         conn.addView(divider());
-        conn.addView(actionRow("查看连接日志（" + com.dsh.android.kernel.QqConfig.logs(this).size()
-                + " 条）", new View.OnClickListener() {
-            public void onClick(View v) { showQqLogs(); }
+        conn.addView(actionRow("QQ 连接日志", new View.OnClickListener() {
+            public void onClick(View v) { gotoPage(19); }
         }));
         body.addView(conn);
 
@@ -1278,6 +1277,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         else if (req == REQ_EXPORT) doExport(uri);
         else if (req == REQ_SETTINGS_EXPORT) doSettingsExport(uri);
         else if (req == REQ_SETTINGS_IMPORT) doSettingsImport(uri);
+        else if (req == REQ_LOG_EXPORT) doLogExport(uri);
     }
 
     private void doImport(final android.net.Uri uri) {
@@ -1444,6 +1444,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         else if (page == 15) pageSchedules(bodyBox);
         else if (page == 16) pageMcp(bodyBox);
         else if (page == 17) pageQq(bodyBox);
+        else if (page == 18) pageRunLog(bodyBox);
+        else if (page == 19) pageQqLog(bodyBox);
         else pageAbout(bodyBox);
     }
 
@@ -1633,7 +1635,88 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         super.onBackPressed();
     }
 
+    /** 预设服务商列表：点一个就把名称与地址填好，只需再填 API Key。 */
+    private void pickPresetProvider(final com.dsh.android.kernel.SessionStore store,
+                                    final com.dsh.android.kernel.Profiles profiles) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(6), dp(14), dp(6));
+
+        for (int i = 0; i < ENDPOINT_PRESETS.length; i++) {
+            final String label = ENDPOINT_PRESETS[i][0];
+            final String url = ENDPOINT_PRESETS[i][1];
+            TextView row = new TextView(this);
+            row.setText(label);
+            row.setTextSize(14);
+            row.setTextColor(Theme.text());
+            row.setPadding(dp(6), dp(12), dp(6), dp(12));
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try { if (presetDialog != null) presetDialog.dismiss(); } catch (Throwable ignored) {}
+                    editProfileWithPreset(store, profiles, label, url);
+                }
+            });
+            box.addView(row);
+            if (i < ENDPOINT_PRESETS.length - 1) box.addView(divider());
+        }
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        presetDialog = new AppDialog.Builder(this)
+                .setTitle("选择服务商")
+                .setView(sv)
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private android.app.Dialog presetDialog;
+
+    /** 用预设的名称与地址打开编辑弹窗（新增一份配置）。 */
+    private void editProfileWithPreset(final com.dsh.android.kernel.SessionStore store,
+                                      final com.dsh.android.kernel.Profiles profiles,
+                                      final String name, final String baseUrl) {
+        final int idx = -1;
+        final com.dsh.android.kernel.Profiles.Profile src =
+                new com.dsh.android.kernel.Profiles.Profile(name, baseUrl, "", "", "medium");
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(6), dp(18), dp(6));
+
+        final EditText etName = fieldInput(src.name, false, "配置名称");
+        final EditText etBase = fieldInput(src.baseUrl, false, C.DEFAULT_BASE_URL);
+        final EditText etKey = fieldInput("", true, "sk-...");
+        box.addView(fieldLabel("名称"));
+        box.addView(etName);
+        box.addView(fieldLabel("接口地址"));
+        box.addView(etBase);
+        box.addView(fieldLabel("API Key"));
+        box.addView(etKey);
+        box.addView(hintRow("模型不用在这里填，聊天页的模型弹层会按这套接口读取的列表里直接选。"));
+
+        new AppDialog.Builder(this)
+                .setTitle("新增配置 · " + name)
+                .setView(box)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String n = etName.getText().toString().trim();
+                        String b = etBase.getText().toString().trim();
+                        String k = etKey.getText().toString().trim();
+                        if (n.length() == 0) n = "未命名";
+                        if (b.length() == 0) b = C.DEFAULT_BASE_URL;
+                        if (profiles.nameTaken(n, idx)) { toast("已有同名配置"); return; }
+                        profiles.add(new com.dsh.android.kernel.Profiles.Profile(n, b, k, "", src.level));
+                        store.saveProfiles(profiles);
+                        toast("已新增配置");
+                        fillBody();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     /**
+     * 编辑 / 新增一份配置。    /**
      * 编辑 / 新增一份配置。
      *
      * @param idx 已有配置的下标；传 -1 表示新增
@@ -1733,13 +1816,22 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         }
         page = target;
         final int restore = (target >= 0 && target < scrollByPage.length) ? scrollByPage[target] : 0;
-        if (rootScroll != null) {
-            rootScroll.post(new Runnable() {
-                public void run() { if (rootScroll != null) rootScroll.scrollTo(0, restore); }
-            });
-        }
         if (titleView != null) titleView.setText(pageTitle());
         fillBody();
+        // 等新内容完成布局再滚：post 会在测量之前执行，scrollTo 会被
+        // 夹到旧内容的高度（=0），于是每次都回到顶部。用 PreDraw 才可靠。
+        if (rootScroll != null) {
+            rootScroll.getViewTreeObserver().addOnPreDrawListener(
+                    new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        public boolean onPreDraw() {
+                            try {
+                                rootScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                            } catch (Throwable ignored) {}
+                            rootScroll.scrollTo(0, restore);
+                            return true;
+                        }
+                    });
+        }
         bodyBox.setAlpha(0f);
         bodyBox.setTranslationX(dp(10));
         bodyBox.animate().alpha(1f).translationX(0).setDuration(170).start();
@@ -1750,6 +1842,13 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
     /** 常用接口地址；选中后填进「地址」输入框，仍可继续改。 */
     static final String[][] ENDPOINT_PRESETS = {
             {"DeepSeek 官方", "https://api.deepseek.com"},
+            {"OpenAI", "https://api.openai.com/v1"},
+            {"Anthropic（OpenAI 兼容）", "https://api.anthropic.com/v1"},
+            {"Google Gemini（OpenAI 兼容）", "https://generativelanguage.googleapis.com/v1beta/openai/"},
+            {"xAI Grok", "https://api.x.ai/v1"},
+            {"Kimi（Moonshot）", "https://api.moonshot.cn/v1"},
+            {"智谱 GLM", "https://open.bigmodel.cn/api/paas/v4"},
+            {"通义千问（兼容模式）", "https://dashscope.aliyuncs.com/compatible-mode/v1"},
             {"OpenRouter", "https://openrouter.ai/api/v1"},
             {"硅基流动", "https://api.siliconflow.cn/v1"},
             {"本地 Ollama", "http://127.0.0.1:11434/v1"},
@@ -1841,6 +1940,10 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
             if (i < profiles.items().size() - 1) listCard.addView(divider());
         }
         listCard.addView(divider());
+        listCard.addView(actionRow("＋ 从预设添加服务商", new View.OnClickListener() {
+            public void onClick(View v) { pickPresetProvider(store, profiles); }
+        }));
+        listCard.addView(divider());
         listCard.addView(actionRow("＋ 新增配置", new View.OnClickListener() {
             public void onClick(View v) { editProfile(store, profiles, -1); }
         }));
@@ -1916,8 +2019,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         // ---- 联网搜索 ----
         body.addView(sectionLabel("联网搜索"));
         LinearLayout webCard = card();
-        webCard.addView(switchRow("DeepSeek 联网搜索", "模型自行决定是否搜索；需使用 deepseek-flash 模型",
-                sp.getBoolean("web_search", true),
+        webCard.addView(switchRow("DeepSeek 联网搜索", "模型自行决定是否搜索；需使用 deepseek-flash；开启后本地工具不可用",
+                sp.getBoolean("web_search", false),
                 new CompoundCallback() {
                     public void onChanged(boolean checked) {
                         sp.edit().putBoolean("web_search", checked).apply();
@@ -1925,7 +2028,9 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 }));
         body.addView(webCard);
         body.addView(hintRow("开启后，对话请求里会声明 deepseek_web_search / deepseek_read_url 两个服务端工具，"
-                + "由 DeepSeek 服务端执行搜索与网页读取，应用侧不执行。"));
+                + "由 DeepSeek 服务端执行搜索与网页读取，应用侧不执行。\n"
+                + "官方限制：这两个工具不能与本地工具同时声明，因此开启后本轮对话将无法调用"
+                + "本地工具（文件、终端等）。需要本地工具时请关闭本开关。"));
 
         // ---- 屏幕操作 ----
         body.addView(sectionLabel("屏幕操作"));
@@ -2259,6 +2364,117 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 .show();
     }
 
+    // ------------------------------------------------------------ 日志页
+
+    private static final int REQ_LOG_EXPORT = 1006;
+    private String pendingLogText = "";
+
+    /** 把日志导出成一个文本文件。 */
+    private void exportLog(String content, String prefix) {
+        pendingLogText = content == null ? "" : content;
+        String name = prefix + "-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm",
+                java.util.Locale.US).format(new java.util.Date()) + ".txt";
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.setType("text/plain");
+        i.putExtra(android.content.Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(i, REQ_LOG_EXPORT);
+        } catch (Throwable t) {
+            toast("没有可用的文件保存位置");
+        }
+    }
+
+    /** 运行日志（独立页面）。 */
+    private void pageRunLog(LinearLayout body) {
+        String log = com.dsh.android.kernel.AppLog.read(this);
+        body.addView(sectionLabel("运行日志"));
+        LinearLayout card = card();
+        card.addView(actionRow("导出日志", new View.OnClickListener() {
+            public void onClick(View v) {
+                exportLog(com.dsh.android.kernel.AppLog.read(SettingsActivity.this), "dshandroid-run-log");
+            }
+        }));
+        card.addView(divider());
+        card.addView(actionRow("清空日志", Theme.danger(), new View.OnClickListener() {
+            public void onClick(View v) {
+                com.dsh.android.kernel.AppLog.clear(SettingsActivity.this);
+                toast("已清空运行日志");
+                fillBody();
+            }
+        }));
+        body.addView(card);
+
+        TextView tv = new TextView(this);
+        tv.setText(log.trim().length() == 0 ? "（暂无运行日志）" : log);
+        tv.setTextSize(11);
+        tv.setTextColor(Theme.text2());
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+        body.addView(tv);
+    }
+
+    /** QQ 连接日志（独立页面）。 */
+    private void pageQqLog(LinearLayout body) {
+        java.util.List<String> logs = com.dsh.android.kernel.QqConfig.logs(this);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < logs.size(); i++) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(logs.get(i));
+        }
+        body.addView(sectionLabel("QQ 连接日志"));
+        LinearLayout card = card();
+        card.addView(actionRow("导出日志", new View.OnClickListener() {
+            public void onClick(View v) {
+                StringBuilder b = new StringBuilder();
+                java.util.List<String> l = com.dsh.android.kernel.QqConfig.logs(SettingsActivity.this);
+                for (int i = 0; i < l.size(); i++) {
+                    if (b.length() > 0) b.append('\n');
+                    b.append(l.get(i));
+                }
+                exportLog(b.toString(), "dshandroid-qq-log");
+            }
+        }));
+        card.addView(divider());
+        card.addView(actionRow("清空日志", Theme.danger(), new View.OnClickListener() {
+            public void onClick(View v) {
+                com.dsh.android.kernel.QqConfig.clearLogs(SettingsActivity.this);
+                toast("已清空 QQ 连接日志");
+                fillBody();
+            }
+        }));
+        body.addView(card);
+
+        TextView tv = new TextView(this);
+        tv.setText(sb.length() == 0 ? "（暂无连接日志）" : sb.toString());
+        tv.setTextSize(11);
+        tv.setTextColor(Theme.text2());
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+        body.addView(tv);
+    }
+
+    private void doLogExport(final android.net.Uri uri) {
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try {
+                    java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+                    if (os == null) throw new Exception("无法写入");
+                    os.write(pendingLogText.getBytes("UTF-8"));
+                    os.flush();
+                    os.close();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String e2 = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        toast(e2 != null ? "导出失败：" + e2 : "已导出日志");
+                    }
+                });
+            }
+        }, "log-export").start();
+    }
+
     private void pageAbout(LinearLayout body) {
         // ---- 版本 ----
         body.addView(sectionLabel("版本"));
@@ -2268,7 +2484,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         }, null, false));
         verCard.addView(divider());
         verCard.addView(actionRow("运行日志", new View.OnClickListener() {
-            public void onClick(View v) { showRunLog(); }
+            public void onClick(View v) { gotoPage(18); }
         }));
         body.addView(verCard);
 
@@ -2894,6 +3110,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         if (page == 10) return "终端";
         if (page == 11) return "浏览器";
         if (page == 12) return "内置虚拟机";
+        if (page == 18) return "运行日志";
+        if (page == 19) return "QQ 连接日志";
         return Texts.t(this, "settings");
     }
 
