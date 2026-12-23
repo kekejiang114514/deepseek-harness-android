@@ -32,6 +32,10 @@ public final class LlmClient {
         public String content = "";
         /** 思考过程全文；模型不支持该字段时为空串。 */
         public String reasoning = "";
+        /** 服务端联网工具（deepseek_web_search / deepseek_read_url）的调用记录，多轮对话要原样回传。 */
+        public JSONArray serverToolCalls = null;
+        /** 服务端搜索的引用标注（url_citation）。 */
+        public JSONArray annotations = null;
         public List<ToolCall> toolCalls = new ArrayList<ToolCall>();
         public boolean hasToolCalls() { return !toolCalls.isEmpty(); }
     }
@@ -403,7 +407,12 @@ public final class LlmClient {
         if (ctx != null && model != null && model.contains("deepseek-flash")) {
             boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
                     android.content.Context.MODE_PRIVATE).getBoolean("web_search", false);
-            if (on) tools = ChatBody.webTools();
+            if (on) {
+                tools = ChatBody.webTools();
+                com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
+                        "已声明 deepseek_web_search / deepseek_read_url（responses，"
+                                + model + "）");
+            }
         }
         StringBuilder sys = new StringBuilder();
         JSONArray input = toResponsesInput(messages, sys);
@@ -649,10 +658,17 @@ public final class LlmClient {
         // 注意：官方明确「其它工具不能与 deepseek_web_search / deepseek_read_url
         // 同时声明」，混着发会 400，表现为聊天没有任何文字。所以开启时
         // 只发服务端工具，本地工具这轮不可用。
-        if (ctx != null && model != null && model.contains("deepseek-flash")) {
+        if (ctx != null) {
             boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
                     android.content.Context.MODE_PRIVATE).getBoolean("web_search", false);
-            if (on) tools = ChatBody.webTools();
+            if (on && model != null && model.contains("deepseek-flash")) {
+                tools = ChatBody.webTools();
+                if (messages != null) com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
+                        "已声明 deepseek_web_search / deepseek_read_url（" + model + "）");
+            } else if (on) {
+                com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
+                        "开关已开，但模型 " + model + " 不是 deepseek-flash，服务端工具未声明");
+            }
         }
         return ChatBody.build(model, messages, tools, stream, maxTokens,
                 com.dsh.android.kernel.C.reasoningEffortFor(reasoningLevel),
@@ -758,6 +774,34 @@ public final class LlmClient {
         JSONObject first = choices.optJSONObject(0);
         JSONObject delta = first == null ? null : first.optJSONObject("delta");
         if (delta == null) return;
+
+        // 服务端联网工具进度（Chat Completions 的扩展字段，领在 choice 上）
+        JSONObject ste = first.optJSONObject("server_tool_event");
+        if (ste != null && ctx != null) {
+            String et = ste.optString("type", "");
+            JSONObject call = ste.optJSONObject("call");
+            if ("call_started".equals(et) && call != null) {
+                JSONObject action = call.optJSONObject("action");
+                com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
+                        "服务端工具 " + call.optString("type", "") + " "
+                                + (action == null ? "" : action.toString()));
+            } else if ("call_completed".equals(et) && call != null) {
+                com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
+                        "服务端工具完成 " + call.optString("type", "")
+                                + " status=" + call.optString("status", ""));
+            }
+        }
+        String fr = first.optString("finish_reason", "");
+        if (fr.length() > 0 && !"stop".equals(fr) && ctx != null
+                && !"tool_calls".equals(fr) && !"length".equals(fr)) {
+            com.dsh.android.kernel.AppLog.i(ctx, "响应", "finish_reason=" + fr);
+        }
+
+        // 最后一个 chunk 的 delta 里带完整的 server_tool_calls 与 annotations，要存下来回传
+        Object stc = delta.opt("server_tool_calls");
+        if (stc instanceof JSONArray) r.serverToolCalls = (JSONArray) stc;
+        Object ann = delta.opt("annotations");
+        if (ann instanceof JSONArray) r.annotations = (JSONArray) ann;
 
         // 思考过程（reasoner 专有字段）
         Object rc = delta.opt("reasoning_content");

@@ -112,6 +112,9 @@ public final class ChatBody {
                     clean.put("content", contentOf(m));
                 }
                 if (m.has("tool_calls")) clean.put("tool_calls", m.opt("tool_calls"));
+                // 服务端联网工具的回传记录必须原样带上，否则之前读过的网页不再进上下文
+                if (m.has("server_tool_calls")) clean.put("server_tool_calls", m.opt("server_tool_calls"));
+                if (m.has("annotations")) clean.put("annotations", m.opt("annotations"));
                 if (m.has("tool_call_id")) clean.put("tool_call_id", m.opt("tool_call_id"));
                 if (m.has("name")) clean.put("name", m.opt("name"));
                 // 带 tools 时思考链必须回传，否则下一轮 400。
