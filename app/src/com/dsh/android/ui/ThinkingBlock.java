@@ -11,8 +11,8 @@ import android.widget.TextView;
 /**
  * 思考过程块：把模型的 reasoning_content 折叠展示。
  *
- * <p>默认展开：流式生成时实时追加，正文开始后也保持展开，方便随时看推理过程；
- * 点标题行可折叠成一行「▸ 思考 · N 字」。历史重放同样默认展开。
+ * <p>流式生成时展开实时追加，正文开始时自动折叠成一行「▸ 思考 · N 字」，
+ * 点标题行可展开看全文；历史重放同样是折叠状态。
  */
 public final class ThinkingBlock extends LinearLayout {
 

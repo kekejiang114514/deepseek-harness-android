@@ -2375,7 +2375,7 @@ public final class MainActivity extends Activity {
                 addUserBubble(content);
                 shown++;
             } else if ("assistant".equals(role) && content.length() > 0) {
-                // 存过思考过程就补一个思考块（默认展开，可点标题折叠）
+                // 存过思考过程就补一个思考块，默认折叠
                 String think = o.optString("reasoning", "");
                 if (think.length() > 0) {
                     ThinkingBlock tb = new ThinkingBlock(this, think);
@@ -2384,6 +2384,7 @@ public final class MainActivity extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT);
                     tlp.setMargins(dp(2), dp(6), dp(2), dp(2));
                     tb.setLayoutParams(tlp);
+                    tb.collapse();
                     messages.addView(tb);
                 }
                 addAssistantBubble(content);
@@ -3717,6 +3718,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
+        if (req == REQ_EXPORT_CRASH_LOG) {
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                writeExport(data.getData());
+            }
+            return;
+        }
         if (result != RESULT_OK || data == null) return;
 
         if (req == REQ_PICK_IMAGE) {
@@ -4251,8 +4258,11 @@ public final class MainActivity extends Activity {
             public void onDelta(final String delta) {
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        // 正文开始，思考块留在此处（默认展开，用户可点标题自行折叠）
-                        liveThinking = null;
+                        // 正文开始：思考块收起，只留「思考 · N 字」，点标题可展开
+                        if (liveThinking != null) {
+                            liveThinking.collapse();
+                            liveThinking = null;
+                        }
                         // 上一段在工具调用处已收尾，这里才是新一段的开头
                         if (streamingView == null) {
                             streamingBuf.setLength(0);
@@ -4287,7 +4297,10 @@ public final class MainActivity extends Activity {
             public void onToolCall(final String name, final String args) {
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        liveThinking = null;
+                        if (liveThinking != null) {
+                            liveThinking.collapse();
+                            liveThinking = null;
+                        }
                         // 先把这段文字定稿，工具行/卡片才会排在它下面
                         closeTextSegment();
                         com.dsh.android.kernel.AppLog.i(MainActivity.this, "工具调用", name + " " + oneLine(args, 300));
@@ -4694,7 +4707,8 @@ public final class MainActivity extends Activity {
             public void uncaughtException(Thread t, Throwable e) {
                 try {
                     getSharedPreferences(C.SP_NAME, Context.MODE_PRIVATE).edit()
-                        .putString("last_crash", traceOf(e)).apply();
+                        .putString("last_crash", traceOf(e)).commit();
+                    com.dsh.android.kernel.AppLog.i(MainActivity.this, "崩溃", "未捕获异常：" + e);
                 } catch (Throwable ignored) {}
                 if (prev != null) prev.uncaughtException(t, e);
             }
@@ -4739,19 +4753,79 @@ public final class MainActivity extends Activity {
         setContentView(box);
     }
 
+    // ------------------------------------------------------------ 崩溃自检
+
+    private static final int REQ_EXPORT_CRASH_LOG = 2007;
+    private String pendingExportText = "";
+
+    /** 上次运行是否崩过：下次打开时提示一次，可查看或导出日志。 */
     private void reportLastCrash() {
         SharedPreferences sp = getSharedPreferences(C.SP_NAME, Context.MODE_PRIVATE);
-        String last = sp.getString("last_crash", "");
+        final String last = sp.getString("last_crash", "");
         if (last == null || last.length() == 0) return;
         sp.edit().remove("last_crash").apply();
-        String brief = last.length() > 700 ? last.substring(0, 700) + "\n…" : last;
-        TextView tv = new TextView(this);
-        tv.setText("上次运行出错了（已捕获）：\n" + brief);
-        tv.setTextSize(11);
-        tv.setTextColor(Theme.danger());
-        tv.setPadding(dp(10), dp(8), dp(10), dp(8));
-        tv.setBackground(Theme.round(Theme.surface(), Theme.R_SM, this));
-        messages.addView(tv);
+
+        String brief = last.length() > 600 ? last.substring(0, 600) + "\n…" : last;
+        com.dsh.android.kernel.AppLog.i(this, "崩溃", "上次运行闪退：\n" + brief);
+
+        new AppDialog.Builder(this)
+                .setTitle("上次可能遇到了问题")
+                .setMessage("检测到上一次运行异常退出，已记录崩溃信息。\n可以查看运行日志，或导出后发给作者。\n\n"
+                        + brief)
+                .setPositiveButton("查看日志", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        Intent i = new Intent(MainActivity.this, SettingsActivity.class);
+                        i.putExtra("page", 18);
+                        startActivity(i);
+                    }
+                })
+                .setNegativeButton("导出日志", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        exportCrashLog(last);
+                    }
+                })
+                .show();
+    }
+
+    /** 把运行日志 + 上次崩溃堆栈导出成文本文件。 */
+    private void exportCrashLog(String crash) {
+        StringBuilder sb = new StringBuilder(com.dsh.android.kernel.AppLog.read(this));
+        if (sb.length() > 0) sb.append("\n\n");
+        sb.append("=== 上次崩溃 ===\n").append(crash == null ? "" : crash);
+        pendingExportText = sb.toString();
+        String name = "dshandroid-log-"
+                + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US)
+                .format(new java.util.Date()) + ".txt";
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(i, REQ_EXPORT_CRASH_LOG);
+        } catch (Throwable t) {
+            Snack.show(this, "没有可用的文件保存位置");
+        }
+    }
+
+    private void writeExport(final android.net.Uri uri) {
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try {
+                    java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+                    if (os == null) throw new Exception("无法写入");
+                    os.write(pendingExportText.getBytes("UTF-8"));
+                    os.flush();
+                    os.close();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String e2 = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        Snack.show(MainActivity.this, e2 != null ? "导出失败：" + e2 : "已导出日志");
+                    }
+                });
+            }
+        }, "crash-log-export").start();
     }
 
     private int dp(float v) { return Theme.dp(this, v); }
