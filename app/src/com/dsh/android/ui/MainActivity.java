@@ -2375,7 +2375,7 @@ public final class MainActivity extends Activity {
                 addUserBubble(content);
                 shown++;
             } else if ("assistant".equals(role) && content.length() > 0) {
-                // 存过思考过程就补一个思考块，默认收起
+                // 存过思考过程就补一个思考块（默认展开，可点标题折叠）
                 String think = o.optString("reasoning", "");
                 if (think.length() > 0) {
                     ThinkingBlock tb = new ThinkingBlock(this, think);
@@ -2384,7 +2384,6 @@ public final class MainActivity extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT);
                     tlp.setMargins(dp(2), dp(6), dp(2), dp(2));
                     tb.setLayoutParams(tlp);
-                    tb.collapse();
                     messages.addView(tb);
                 }
                 addAssistantBubble(content);
@@ -3295,6 +3294,20 @@ public final class MainActivity extends Activity {
         loop.setLogDir(getFilesDir());
     }
 
+    /** 当前本地日期时间，写进系统提示，模型就不用猜。 */
+    private static String nowLine() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        String[] wd = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
+        String w = wd[c.get(java.util.Calendar.DAY_OF_WEEK) - 1];
+        java.util.TimeZone tz = c.getTimeZone();
+        return String.format(java.util.Locale.US,
+                "%04d-%02d-%02d %s %02d:%02d（%s，%s）",
+                c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1,
+                c.get(java.util.Calendar.DAY_OF_MONTH), w,
+                c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE),
+                tz.getDisplayName(false, java.util.TimeZone.SHORT), tz.getID());
+    }
+
     private String buildSystemPrompt() {
         boolean device = tools.isDeviceScope();
         boolean a11y = tools.isA11yEnabled() && A11yService.isReady();
@@ -3322,6 +3335,8 @@ public final class MainActivity extends Activity {
         } else {
             sb.append("无障碍不可用，无法操作界面，请让用户去设置里开启。\n");
         }
+        sb.append("【当前时间】").append(nowLine()).append("\n");
+        sb.append("需要日期、星期、时间时直接以上面这行为准，不要猜测，也不要说自己拿不到时间。\n");
         sb.append("工具失败要如实说明，不要编造结果。\n");
         sb.append("【问用户】");
         sb.append("当存在多个都可行的方案、需要用户拍板，或缺少只有用户才知道的信息（偏好、账号、路径、要删哪些）时，")
@@ -4236,11 +4251,8 @@ public final class MainActivity extends Activity {
             public void onDelta(final String delta) {
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        // 开始出正文：把还在展开的思考块收起来，只留「思考 · N 字」
-                        if (liveThinking != null) {
-                            liveThinking.collapse();
-                            liveThinking = null;
-                        }
+                        // 正文开始，思考块留在此处（默认展开，用户可点标题自行折叠）
+                        liveThinking = null;
                         // 上一段在工具调用处已收尾，这里才是新一段的开头
                         if (streamingView == null) {
                             streamingBuf.setLength(0);
@@ -4275,10 +4287,7 @@ public final class MainActivity extends Activity {
             public void onToolCall(final String name, final String args) {
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        if (liveThinking != null) {
-                            liveThinking.collapse();
-                            liveThinking = null;
-                        }
+                        liveThinking = null;
                         // 先把这段文字定稿，工具行/卡片才会排在它下面
                         closeTextSegment();
                         com.dsh.android.kernel.AppLog.i(MainActivity.this, "工具调用", name + " " + oneLine(args, 300));

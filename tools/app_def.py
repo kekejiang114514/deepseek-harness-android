@@ -71,8 +71,8 @@ def build_dshandroid_app():
     a.label = 'DShAndroid'
     a.icon_attr = ('icon', 0x7F010000)
     a.round_icon_attr = ('roundIcon', 0x7F010000)
-    a.version_code = 144
-    a.version_name = '1.7-beta5'
+    a.version_code = 145
+    a.version_name = '1.7-beta6'
     a.min_sdk = 23
     a.target_sdk = 29
     a.compile_sdk = 34
