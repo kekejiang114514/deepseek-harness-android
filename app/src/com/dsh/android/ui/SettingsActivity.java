@@ -1632,8 +1632,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
      */
     @Override
     public void onBackPressed() {
-        if (page != 0) {
-            gotoPage(0);
+        if (!navStack.isEmpty() || page != 0) {
+            goBack();
             return;
         }
         super.onBackPressed();
@@ -1815,7 +1815,36 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
     /** 每个设置页记住滚动位置：从子页返回时回到原处，而不是跳回顶部。 */
     private final int[] scrollByPage = new int[32];
 
+    /** 页面返回栈：子页按返回键回到进入它的那一页，而不是直接回设置首页。 */
+    private final java.util.ArrayList<Integer> navStack = new java.util.ArrayList<Integer>();
+    private boolean navGoingBack = false;
+
+    /** 回到上一页（或退出设置）。 */
+    private void goBack() {
+        if (!navStack.isEmpty()) {
+            int prev = navStack.remove(navStack.size() - 1);
+            navGoingBack = true;
+            gotoPage(prev);
+            return;
+        }
+        if (page != 0) {
+            navGoingBack = true;
+            gotoPage(0);
+            return;
+        }
+        finish();
+    }
+
+    /** 清掉返回栈后进入某页（例如保存配置后回接口列表，返回不该再回到表单）。 */
+    private void gotoPageReset(int target) {
+        navStack.clear();
+        navGoingBack = true;
+        gotoPage(target);
+    }
+
     private void gotoPage(int target) {
+        if (!navGoingBack && page != target) navStack.add(page);
+        navGoingBack = false;
         if (rootScroll != null && page >= 0 && page < scrollByPage.length) {
             scrollByPage[page] = rootScroll.getScrollY();
         }
@@ -2851,7 +2880,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                     toast("已添加服务商：" + tag);
                 }
                 editIdx = -1;
-                gotoPage(1);
+                gotoPageReset(1);
             }
         });
         body.addView(add);
@@ -3605,13 +3634,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         IconView back = new IconView(this, IconView.BACK, 20);
         back.setColor(Theme.text());
         back.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (page != 0) {
-                    gotoPage(0);
-                } else {
-                    finish();
-                }
-            }
+            public void onClick(View v) { goBack(); }
         });
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
