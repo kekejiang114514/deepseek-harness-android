@@ -3,7 +3,7 @@ package com.dsh.android.kernel;
 /** 全局常量与配置。 */
 public final class C {
     public static final String APP_NAME = "DShAndroid";
-    public static final String VERSION = "1.7-beta4";
+    public static final String VERSION = "1.7-beta5";
 
     // DeepSeek 默认端点
     public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
@@ -19,6 +19,9 @@ public final class C {
     public static final String KEY_REASONING = "reasoning_level";
     /** 接口格式：chat = /chat/completions，responses = /responses（OpenAI Responses API）。 */
     public static final String KEY_API_FORMAT = "api_format";
+    /** 自定义 User-Agent；留空用默认 DShAndroid/<版本>。 */
+    public static final String KEY_USER_AGENT = "user_agent";
+
     public static final String FORMAT_CHAT = "chat";
     public static final String FORMAT_RESPONSES = "responses";
 

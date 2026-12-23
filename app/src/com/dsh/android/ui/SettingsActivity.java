@@ -1964,6 +1964,45 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         rebuildModelHost(false);
 
         body.addView(hintRow("模型与推理强度在聊天页标题下方切换。"));
+
+        body.addView(sectionLabel("网络"));
+        LinearLayout netCard = card();
+        String uaNow = sp.getString(C.KEY_USER_AGENT, "");
+        netCard.addView(actionRow("User-Agent" + (uaNow.trim().length() == 0 ? "（默认）" : "：" + uaNow),
+                new View.OnClickListener() {
+                    public void onClick(View v) { showUaDialog(); }
+                }));
+        body.addView(netCard);
+        body.addView(hintRow("自定义请求的 User-Agent，留空使用默认 DShAndroid/" + C.VERSION + "。仅作用于对话请求。"));
+    }
+
+    /** 自定义 User-Agent 弹窗。 */
+    private void showUaDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(6), dp(18), dp(6));
+
+        final EditText et = fieldInput(sp.getString(C.KEY_USER_AGENT, ""), false,
+                "留空使用默认 DShAndroid/" + C.VERSION);
+        box.addView(fieldLabel("User-Agent"));
+        box.addView(et);
+        box.addView(hintRow("发送给模型接口的 User-Agent 头。留空恢复默认。"));
+
+        new AppDialog.Builder(this)
+                .setTitle("User-Agent")
+                .setView(box)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String v = et.getText().toString().trim();
+                        sp.edit().putString(C.KEY_USER_AGENT, v).apply();
+                        com.dsh.android.kernel.AppLog.i(SettingsActivity.this, "设置",
+                                "User-Agent = " + (v.length() == 0 ? "默认" : v));
+                        toast(v.length() == 0 ? "已恢复默认 User-Agent" : "已保存 User-Agent");
+                        fillBody();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private TextView fieldLabel(String text) {
@@ -2669,21 +2708,18 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         keyRow.addView(etKey, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView eye = new TextView(this);
-        eye.setText("👁");
-        eye.setTextSize(16);
-        eye.setTextColor(Theme.caption());
-        eye.setPadding(dp(10), dp(8), dp(6), dp(8));
+        final EyeIcon eye = new EyeIcon(this);
         eye.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                boolean hidden = ((etKey.getInputType() & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0);
+                boolean show = !eye.isOpen();
+                eye.setOpen(show);
                 etKey.setInputType(InputType.TYPE_CLASS_TEXT
-                        | (hidden ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                                  : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                        | (show ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                                : InputType.TYPE_TEXT_VARIATION_PASSWORD));
                 etKey.setSelection(etKey.getText().length());
             }
         });
-        keyRow.addView(eye);
+        keyRow.addView(eye, new LinearLayout.LayoutParams(dp(34), dp(34)));
         c2.addView(keyRow);
         c2.addView(divider());
         c2.addView(hintRow("密钥只保存在本机的配置档案里。"));
@@ -2849,7 +2885,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         pv.addView(p1);
 
         final TextView p2 = new TextView(this);
-        p2.setText("如果在使用过程中存在问题或建议，可反馈给 DeepSeek 团队。");
+        p2.setText("如果在使用过程中存在问题或建议，可到作者的 GitHub 项目页反馈。");
         p2.setTextColor(Theme.text());
         p2.setPadding(0, dp(14), 0, 0);
         pv.addView(p2);
@@ -4017,7 +4053,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                 List<String> got = null;
                 String err = null;
                 try {
-                    got = LlmClient.fetchModels(base, key);
+                    got = LlmClient.fetchModels(base, key, SettingsActivity.this);
                 } catch (Exception e) {
                     err = e.getMessage();
                     if (err == null || err.length() == 0) err = e.toString();

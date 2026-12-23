@@ -1532,7 +1532,7 @@ public final class MainActivity extends Activity {
             public void run() {
                 List<String> got = null;
                 try {
-                    got = LlmClient.fetchModels(base, key);
+                    got = LlmClient.fetchModels(base, key, MainActivity.this);
                 } catch (Throwable ignored) {}
                 if (got == null || got.isEmpty()) return;
                 modelsByBase.put(base, got);
@@ -1579,7 +1579,7 @@ public final class MainActivity extends Activity {
                 List<String> got = null;
                 String err = null;
                 try {
-                    got = LlmClient.fetchModels(base, key);
+                    got = LlmClient.fetchModels(base, key, MainActivity.this);
                 } catch (Throwable t) {
                     err = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
                 }

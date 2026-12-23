@@ -67,6 +67,12 @@ public final class LlmClient {
     public String getModel() { return model; }
 
     /** 设置推理强度档位（六档之一）。 */
+    /** 当前应带的 User-Agent（自定义或默认）。 */
+    private String ua() {
+        return ctx == null ? ("DShAndroid/" + com.dsh.android.kernel.C.VERSION)
+                : com.dsh.android.kernel.UserAgent.get(ctx);
+    }
+
     public void setReasoningLevel(String level) {
         this.reasoningLevel = com.dsh.android.kernel.C.normalizeLevel(level);
     }
@@ -77,6 +83,11 @@ public final class LlmClient {
      * 失败时抛异常，message 里带可读原因。
      */
     public static List<String> fetchModels(String baseUrl, String apiKey) throws Exception {
+        return fetchModels(baseUrl, apiKey, null);
+    }
+
+    public static List<String> fetchModels(String baseUrl, String apiKey,
+                                           android.content.Context ctx) throws Exception {
         String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         HttpURLConnection conn = null;
         try {
@@ -84,6 +95,9 @@ public final class LlmClient {
             conn.setRequestMethod("GET");
             conn.setRequestProperty("Authorization", "Bearer " + apiKey);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", ctx == null
+                    ? ("DShAndroid/" + com.dsh.android.kernel.C.VERSION)
+                    : com.dsh.android.kernel.UserAgent.get(ctx));
             conn.setConnectTimeout(20000);
             conn.setReadTimeout(30000);
 
@@ -240,6 +254,7 @@ public final class LlmClient {
         HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/chat/completions").openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent", ua());
         conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         conn.setRequestProperty("Accept", "text/event-stream");
         conn.setConnectTimeout(30000);
@@ -442,6 +457,7 @@ public final class LlmClient {
         HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/responses").openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent", ua());
         conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         conn.setRequestProperty("Accept", "text/event-stream");
         conn.setConnectTimeout(30000);
@@ -594,6 +610,7 @@ public final class LlmClient {
             c.setReadTimeout(20000);
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("User-Agent", ua());
             c.setRequestProperty("Authorization", "Bearer " + apiKey);
             java.io.OutputStream os = c.getOutputStream();
             os.write(body.toString().getBytes("UTF-8"));
@@ -674,6 +691,7 @@ public final class LlmClient {
             c.setReadTimeout(20000);
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("User-Agent", ua());
             c.setRequestProperty("Authorization", "Bearer " + apiKey);
             java.io.OutputStream os = c.getOutputStream();
             os.write(body.toString().getBytes("UTF-8"));
@@ -799,6 +817,7 @@ public final class LlmClient {
         HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + path).openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent", ua());
         conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         conn.setConnectTimeout(30000);
         conn.setReadTimeout(120000);
