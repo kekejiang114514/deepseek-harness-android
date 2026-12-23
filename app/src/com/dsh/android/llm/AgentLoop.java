@@ -263,6 +263,8 @@ public final class AgentLoop {
                     if (r.reasoning != null && r.reasoning.length() > 0) {
                         a.put("reasoning", r.reasoning);
                     }
+                    if (r.serverToolCalls != null) a.put("server_tool_calls", r.serverToolCalls);
+                    if (r.annotations != null) a.put("annotations", r.annotations);
                     history.put(a);
                 }
                 return;
