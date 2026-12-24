@@ -16,9 +16,13 @@ import java.util.Iterator;
  */
 public final class SessionStore {
     private final SharedPreferences sp;
+    /** 设置偏好（与界面、余额、对话客户端同一份）。配置档案与 KEY_* 写在这里。 */
+    private final SharedPreferences settings;
 
     public SessionStore(Context ctx) {
         this.sp = ctx.getSharedPreferences("dsh_sessions", Context.MODE_PRIVATE);
+        this.settings = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
+                Context.MODE_PRIVATE);
     }
 
 
@@ -380,8 +384,38 @@ public final class SessionStore {
     // ------------------------------------------------------------ API 配置档案
 
     /** 读取配置档案；首次运行时用旧的单份设置迁移出「默认」档案。 */
+    /** 当前档案的 API Key；没有档案时退回旧单份键。 */
+    public String activeKey() {
+        Profiles.Profile cur = profiles().active();
+        if (cur != null && cur.apiKey != null && cur.apiKey.trim().length() > 0) {
+            return cur.apiKey.trim();
+        }
+        String k = com.dsh.android.kernel.SecureStore.readKey(settings);
+        return k == null ? "" : k.trim();
+    }
+
+    /** 当前档案的接口地址；没有档案时退回旧单份键。 */
+    public String activeBase() {
+        Profiles.Profile cur = profiles().active();
+        if (cur != null && cur.baseUrl != null && cur.baseUrl.trim().length() > 0) {
+            return cur.baseUrl.trim();
+        }
+        return settings.getString(com.dsh.android.kernel.C.KEY_BASE_URL,
+                com.dsh.android.kernel.C.DEFAULT_BASE_URL);
+    }
+
     public Profiles profiles() {
-        Profiles p = Profiles.fromJson(sp.getString("profiles", ""));
+        String raw = settings.getString("profiles", "");
+        if (raw == null || raw.trim().length() == 0) {
+            // 旧位置（dsh_sessions）里存过的档案搬过来
+            String old = sp.getString("profiles", "");
+            if (old != null && old.trim().length() > 0) {
+                settings.edit().putString("profiles", old).apply();
+                sp.edit().remove("profiles").apply();
+                raw = old;
+            }
+        }
+        Profiles p = Profiles.fromJson(raw);
         // 档案里的密钥同样是密文，读出来先解密
         for (int i = 0; i < p.items().size(); i++) {
             Profiles.Profile pf = p.items().get(i);
@@ -390,15 +424,15 @@ public final class SessionStore {
         if (p.items().isEmpty()) {
             // 只有旧版本留下过地址/密钥才迁移出一份默认档案；
             // 全新安装时不预设任何接口，让用户自己添加。
-            String legacyBase = sp.getString(com.dsh.android.kernel.C.KEY_BASE_URL, "");
-            String legacyKey = com.dsh.android.kernel.SecureStore.readKey(sp);
-            String legacyModel = sp.getString(com.dsh.android.kernel.C.KEY_MODEL, "");
+            String legacyBase = settings.getString(com.dsh.android.kernel.C.KEY_BASE_URL, "");
+            String legacyKey = com.dsh.android.kernel.SecureStore.readKey(settings);
+            String legacyModel = settings.getString(com.dsh.android.kernel.C.KEY_MODEL, "");
             boolean hasLegacy = (legacyBase != null && legacyBase.trim().length() > 0)
                     || (legacyKey != null && legacyKey.trim().length() > 0)
                     || (legacyModel != null && legacyModel.trim().length() > 0);
             if (hasLegacy) {
                 p.migrateLegacy(legacyBase, legacyKey, legacyModel,
-                        sp.getString(com.dsh.android.kernel.C.KEY_REASONING, "medium"),
+                        settings.getString(com.dsh.android.kernel.C.KEY_REASONING, "medium"),
                         com.dsh.android.kernel.C.DEFAULT_BASE_URL);
                 saveProfiles(p);
             }
@@ -410,7 +444,7 @@ public final class SessionStore {
     public void saveProfiles(Profiles p) {
         if (p == null) return;
         Profiles.Profile cur = p.active();
-        SharedPreferences.Editor e = sp.edit();
+        SharedPreferences.Editor e = settings.edit();
 
         // 落盘前把每份档案的密钥加密；内存里始终是明文，避免重复加密
         Profiles out = Profiles.fromJson(p.toJson().toString());

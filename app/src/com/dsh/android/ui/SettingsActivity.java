@@ -4134,6 +4134,10 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
     }
 
     private String keyValue() {
+        try {
+            String kk = new com.dsh.android.kernel.SessionStore(this).activeKey();
+            if (kk != null && kk.length() > 0) return kk;
+        } catch (Throwable ignored) {}
         String k = com.dsh.android.kernel.SecureStore.readKey(sp);
         return k == null ? "" : k.trim();
     }

@@ -28,15 +28,16 @@ public final class Balance {
     /** 阻塞调用，放后台线程。 */
     public static Info fetch(Context c) {
         Info info = new Info();
-        android.content.SharedPreferences sp =
-                c.getSharedPreferences(C.SP_NAME, Context.MODE_PRIVATE);
-        String base = sp.getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
-        String key = SecureStore.readKey(sp);
+        SessionStore st = new SessionStore(c);
+        String base = st.activeBase();
+        String key = st.activeKey();
         if (key == null || key.length() == 0) {
             info.error = "未设置 API Key";
             return info;
         }
-        if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        // DeepSeek 的余额接口在根路径（/user/balance），不在 /v1 下
+        if (base.endsWith("/v1")) base = base.substring(0, base.length() - 3);
 
         HttpURLConnection conn = null;
         try {

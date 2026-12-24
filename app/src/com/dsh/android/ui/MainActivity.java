@@ -403,9 +403,10 @@ public final class MainActivity extends Activity {
                 public void run() {
                     boolean risk = false;
                     try {
+                        com.dsh.android.kernel.SessionStore cst =
+                                new com.dsh.android.kernel.SessionStore(MainActivity.this);
                         LlmClient c = new LlmClient(MainActivity.this,
-                                prefs().getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL),
-                                com.dsh.android.kernel.SecureStore.readKey(prefs()),
+                                cst.activeBase(), cst.activeKey(),
                                 prefs().getString(C.KEY_MODEL, C.MODEL_CHAT), 64);
                         String answer = c.classify(
                                 com.dsh.android.kernel.CrisisClassifier.systemPrompt(),
@@ -963,7 +964,8 @@ public final class MainActivity extends Activity {
         pw.showAsDropDown(anchor, 0, dp(4));
 
         // 第一次打开且缓存为空：后台拉一次模型列表
-        if (cachedModels().isEmpty() && com.dsh.android.kernel.SecureStore.readKey(prefs()).length() > 0) {
+        if (cachedModels().isEmpty()
+                && new com.dsh.android.kernel.SessionStore(this).activeKey().length() > 0) {
             fetchModelsIntoPopup();
         }
     }
@@ -1670,8 +1672,10 @@ public final class MainActivity extends Activity {
     }
 
     private void fetchModelsIntoPopup() {
-        final String base = prefs().getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
-        final String key = com.dsh.android.kernel.SecureStore.readKey(prefs());
+        final com.dsh.android.kernel.SessionStore st =
+                new com.dsh.android.kernel.SessionStore(this);
+        final String base = st.activeBase();
+        final String key = st.activeKey();
         if (key.length() == 0) {
             Snack.show(this, "先在设置里填写 API Key");
             return;
@@ -3481,8 +3485,9 @@ public final class MainActivity extends Activity {
 
     private void reloadClient() {
         SharedPreferences sp = getSharedPreferences(C.SP_NAME, Context.MODE_PRIVATE);
-        String base = sp.getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
-        String key = com.dsh.android.kernel.SecureStore.readKey(sp);
+        com.dsh.android.kernel.SessionStore st = new com.dsh.android.kernel.SessionStore(this);
+        String base = st.activeBase();
+        String key = st.activeKey();
         String model = sp.getString(C.KEY_MODEL, "");
         if (model == null || model.length() == 0) model = C.MODEL_CHAT;
         String level = C.normalizeLevel(sp.getString(C.KEY_REASONING, C.LEVEL_MEDIUM));
