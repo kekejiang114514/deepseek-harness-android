@@ -182,6 +182,11 @@ public final class PluginManager {
 
         loadJsPlugins(stat);
 
+        try {
+            com.dsh.android.kernel.AppLog.i(ctx, "插件", "重载：启用 " + stat.enabledCount
+                    + " 个插件，共 " + stat.toolCount + " 个工具"
+                    + (stat.errors.isEmpty() ? "" : "，错误：" + stat.errors));
+        } catch (Throwable ignored) {}
         bus.emit("plugins.reloaded", stat);
         return stat;
     }

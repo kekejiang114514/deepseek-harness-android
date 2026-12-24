@@ -2088,7 +2088,7 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         // ---- 联网搜索 ----
         body.addView(sectionLabel("联网搜索"));
         LinearLayout webCard = card();
-        webCard.addView(switchRow("DeepSeek 联网搜索", "模型自行决定是否搜索；需使用 deepseek-flash；开启后本地工具不可用",
+        webCard.addView(switchRow("联网搜索", "开启后模型可用本地 web__search / web__fetch 查资料",
                 sp.getBoolean("web_search", false),
                 new CompoundCallback() {
                     public void onChanged(boolean checked) {
@@ -2096,10 +2096,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                     }
                 }));
         body.addView(webCard);
-        body.addView(hintRow("开启后，对话请求里会声明 deepseek_web_search / deepseek_read_url 两个服务端工具，"
-                + "由 DeepSeek 服务端执行搜索与网页读取，应用侧不执行。\n"
-                + "官方限制：这两个工具不能与本地工具同时声明，因此开启后本轮对话将无法调用"
-                + "本地工具（文件、终端等）。需要本地工具时请关闭本开关。"));
+        body.addView(hintRow("开启时，工具表里会带上本地 web__search（搜索）与 web__fetch（读网页）；"
+                + "关闭时这两个工具不声明，模型不能联网。终端、文件、屏幕等本地工具不受影响。"));
 
         // ---- 屏幕操作 ----
         body.addView(sectionLabel("屏幕操作"));

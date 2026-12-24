@@ -409,17 +409,8 @@ public final class LlmClient {
     /** 组装 Responses API 请求体。 */
     private JSONObject buildResponsesBody(JSONArray messages, JSONArray tools, boolean stream)
             throws Exception {
-        // 与 chat 版本一致：开启联网搜索时只发服务端工具
-        if (ctx != null && model != null && model.contains("deepseek-flash")) {
-            boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
-                    android.content.Context.MODE_PRIVATE).getBoolean("web_search", false);
-            if (on) {
-                tools = ChatBody.webTools();
-                com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
-                        "已声明 deepseek_web_search / deepseek_read_url（responses，"
-                                + model + "）");
-            }
-        }
+        // 与 chat 版本一致：只看开关决定本地 web 工具在不在工具表里
+        tools = applyWebSearchSwitch(tools, false);
         StringBuilder sys = new StringBuilder();
         JSONArray input = toResponsesInput(messages, sys);
 
@@ -666,25 +657,39 @@ public final class LlmClient {
         }
     }
     private JSONObject buildBody(JSONArray messages, JSONArray tools, boolean stream) throws Exception {
-        // DeepSeek 的联网搜索是服务端工具：deepseek-flash 上按需声明。
-        // 注意：官方明确「其它工具不能与 deepseek_web_search / deepseek_read_url
-        // 同时声明」，混着发会 400，表现为聊天没有任何文字。所以开启时
-        // 只发服务端工具，本地工具这轮不可用。
-        if (ctx != null) {
-            boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
-                    android.content.Context.MODE_PRIVATE).getBoolean("web_search", false);
-            if (on && model != null && model.contains("deepseek-flash")) {
-                tools = ChatBody.webTools();
-                if (messages != null) com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
-                        "已声明 deepseek_web_search / deepseek_read_url（" + model + "）");
-            } else if (on) {
-                com.dsh.android.kernel.AppLog.i(ctx, "联网搜索",
-                        "开关已开，但模型 " + model + " 不是 deepseek-flash，服务端工具未声明");
-            }
-        }
+        // 不再把本地工具整体换成 DeepSeek 服务端 web 工具（官方要求二者不能同时声明，
+        // 换了之后终端/文件/屏幕这些本地工具全没了）。联网搜索改用本地 web__search / web__fetch，
+        // 开关只决定这两个工具是否出现在工具表里。
+        tools = applyWebSearchSwitch(tools, messages != null);
         return ChatBody.build(model, messages, tools, stream, maxTokens,
                 com.dsh.android.kernel.C.reasoningEffortFor(reasoningLevel),
                 com.dsh.android.kernel.C.thinkingOff(reasoningLevel));
+    }
+
+    /** 「联网搜索」开关：开 → 保留本地 web__search / web__fetch；关 → 从工具表里去掉它们。 */
+    private JSONArray applyWebSearchSwitch(JSONArray tools, boolean log) {
+        if (ctx == null || tools == null) return tools;
+        boolean on = ctx.getSharedPreferences(com.dsh.android.kernel.C.SP_NAME,
+                android.content.Context.MODE_PRIVATE).getBoolean("web_search", false);
+        if (on) {
+            if (log) com.dsh.android.kernel.AppLog.i(ctx, "联网搜索", "已开启（本地 web__search / web__fetch）");
+            return tools;
+        }
+        JSONArray out = new JSONArray();
+        int removed = 0;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.optJSONObject(i);
+            if (t == null) continue;
+            JSONObject fn = t.optJSONObject("function");
+            String nm = fn == null ? t.optString("name", "") : fn.optString("name", "");
+            String flat = nm.replace("__", ".");
+            if ("web.search".equals(flat) || "web.fetch".equals(flat)) { removed++; continue; }
+            out.put(t);
+        }
+        if (log && removed > 0) {
+            com.dsh.android.kernel.AppLog.i(ctx, "联网搜索", "未开启，已从工具表移除 " + removed + " 个联网工具");
+        }
+        return out;
     }
 
     /**
