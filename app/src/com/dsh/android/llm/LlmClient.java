@@ -801,10 +801,13 @@ public final class LlmClient {
                 if (sink != null) sink.onServerToolEvent(false, call);
             }
         }
-        String fr = first.optString("finish_reason", "");
-        if (fr.length() > 0 && !"stop".equals(fr) && ctx != null
-                && !"tool_calls".equals(fr) && !"length".equals(fr)) {
-            com.dsh.android.kernel.AppLog.i(ctx, "响应", "finish_reason=" + fr);
+        // finish_reason 每个分片都有，JSON null 会被 optString 变成字符串 "null"，必须先用 isNull 判断
+        if (!first.isNull("finish_reason")) {
+            String fr = first.optString("finish_reason", "");
+            if (fr.length() > 0 && !"null".equals(fr) && !"stop".equals(fr) && ctx != null
+                    && !"tool_calls".equals(fr) && !"length".equals(fr)) {
+                com.dsh.android.kernel.AppLog.i(ctx, "响应", "finish_reason=" + fr);
+            }
         }
 
         // 最后一个 chunk 的 delta 里带完整的 server_tool_calls 与 annotations，要存下来回传
