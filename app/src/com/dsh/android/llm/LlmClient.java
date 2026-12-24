@@ -110,6 +110,10 @@ public final class LlmClient {
             int code = conn.getResponseCode();
             InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
             String resp = readAllStatic(is);
+            if (ctx != null) {
+                com.dsh.android.kernel.AppLog.i(ctx, "模型列表", base + "/models → HTTP " + code
+                        + (code >= 400 ? " " + (resp.length() > 300 ? resp.substring(0, 300) : resp) : ""));
+            }
             if (code == 401 || code == 403) {
                 throw new Exception("API Key 无效或已过期（HTTP " + code + "）");
             }
