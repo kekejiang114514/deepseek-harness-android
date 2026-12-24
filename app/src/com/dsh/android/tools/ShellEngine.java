@@ -36,13 +36,30 @@ public final class ShellEngine {
         public String error;
     }
 
-    /** 随包带的 busybox 可执行文件路径；没有就返回 null。 */
+    /** 随包带的 busybox 可执行文件路径；没有就返回 null。
+     *  busybox 用 argv[0] 的 basename 判断要跑哪个 applet，直接执行 libbusybox.so 会报
+     *  “applet not found”，所以先建一个名为 busybox 的软链，再通过软链执行。 */
     public static String busybox(Context ctx) {
         if (scanned) return bbPath;
         scanned = true;
         try {
             File f = new File(ctx.getApplicationInfo().nativeLibraryDir, BB_LIB);
-            if (f.exists() && f.canExecute()) bbPath = f.getAbsolutePath();
+            if (!f.exists() || !f.canExecute()) return null;
+            File bin = new File(ctx.getFilesDir(), "bin");
+            if (!bin.exists()) bin.mkdirs();
+            File link = new File(bin, "busybox");
+            if (!link.exists()) {
+                try {
+                    java.nio.file.Files.createSymbolicLink(link.toPath(), f.toPath());
+                } catch (Throwable t) {
+                    try {
+                        Process p = new ProcessBuilder("/system/bin/ln", "-s",
+                                f.getAbsolutePath(), link.getAbsolutePath()).start();
+                        p.waitFor();
+                    } catch (Throwable ignored) {}
+                }
+            }
+            if (link.exists()) bbPath = link.getAbsolutePath();
         } catch (Throwable ignored) {}
         return bbPath;
     }
@@ -54,17 +71,14 @@ public final class ShellEngine {
         if (bb == null) return null;
         try {
             File dir = new File(ctx.getFilesDir(), "bbbin");
-            File marker = new File(dir, ".installed");
-            if (!marker.exists()) {
-                if (!dir.exists()) dir.mkdirs();
+            if (!dir.exists()) dir.mkdirs();
+            if (!new File(dir, "sh").exists()) {
                 Process p = new ProcessBuilder(bb, "--install", "-s", dir.getAbsolutePath())
                         .redirectErrorStream(true).start();
                 drain(p.getInputStream());
                 p.waitFor();
-                marker.createNewFile();
             }
-            File probe = new File(dir, "sh");
-            if (!probe.exists()) return null;
+            if (!new File(dir, "awk").exists()) return null;
             appletDir = dir.getAbsolutePath();
         } catch (Throwable t) {
             appletDir = null;
