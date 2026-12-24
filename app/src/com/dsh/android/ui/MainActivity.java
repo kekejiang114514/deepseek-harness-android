@@ -3523,21 +3523,18 @@ public final class MainActivity extends Activity {
         } else {
             sb.append("无障碍不可用，无法操作界面，请让用户去设置里开启。\n");
         }
-        // 联网搜索：只有 deepseek-flash + 开关打开才会声明服务端 web 工具
+        // 联网搜索：本地 web__search / web__fetch 工具，由「功能设置」里的开关控制是否声明
         try {
-            String mdl = prefs().getString(C.KEY_MODEL, "");
-            if (mdl == null || mdl.length() == 0) mdl = C.MODEL_CHAT;
-            if (prefs().getBoolean("web_search", false) && mdl.contains("deepseek-flash")) {
-                sb.append("【联网搜索】已开启：需要实时、最新或外部信息时，直接调用服务端工具 deepseek_web_search，"
-                        + "用户给了链接时调用 deepseek_read_url 读取。搜索与抓取都在服务端完成。"
-                        + "本轮没有声明本地工具，不要说自己不能联网。\n");
-            } else if (prefs().getBoolean("web_search", false)) {
-                sb.append("【联网搜索】开关开着，但当前模型不是 deepseek-flash，服务端工具不会生效；"
-                        + "要查资料请用本地工具 web__search / web__fetch。\n");
+            if (prefs().getBoolean("web_search", false)) {
+                sb.append("【联网搜索】已开启：需要实时、最新或外部信息时，调用本地工具 web__search 搜索；"
+                        + "用户给了链接或需要看某个网页时用 web__fetch 读取。不要说不能联网。\n");
             } else {
-                sb.append("【联网搜索】服务端联网搜索未开启；需要查资料时用本地工具 web__search / web__fetch。\n");
+                sb.append("【联网搜索】未开启：不要主动联网；用户要求上网查时，"
+                        + "请告诉他可在 设置 → 功能设置 打开「联网搜索」。\n");
             }
         } catch (Throwable ignored) {}
+        sb.append("【终端】可以用 shell__run 执行系统命令（/system/bin/sh，以本应用身份运行，没有 root）；"
+                + "查设备信息、跑命令时用它。\n");
         sb.append("【当前时间】").append(nowLine()).append("\n");
         sb.append("需要日期、星期、时间时直接以上面这行为准，不要猜测，也不要说自己拿不到时间。\n");
         sb.append("工具失败要如实说明，不要编造结果。\n");
