@@ -207,13 +207,13 @@ public final class ToolRuntime {
         } catch (Exception ignored) {}
 
         registry.put("shell.run", new ToolDef("shell.run",
-                "用系统 shell 执行一条命令并返回输出。以本应用身份运行，没有 root 就做不了需要 root 的事。"
-                        + "适合查设备信息、看目录、读系统属性。",
+                "在终端里执行一条命令并返回输出。终端使用 busybox（ash + wget/tar/unzip/awk/sed/grep/vi 等），"
+                        + "以本应用身份运行，没有 root 就做不了需要 root 的事。",
                 params, new ToolExecutor() {
             public String execute(JSONObject args) throws Exception {
                 String cmd = args.optString("command", "");
                 int timeout = args.optInt("timeoutMs", 20000);
-                ShellEngine.Result r = ShellEngine.run(cmd, timeout);
+                ShellEngine.Result r = ShellEngine.run(ctx, cmd, timeout);
                 JSONObject o = new JSONObject();
                 o.put("ok", r.error == null && !r.timeout && r.exit == 0);
                 if (r.error != null) o.put("error", r.error);

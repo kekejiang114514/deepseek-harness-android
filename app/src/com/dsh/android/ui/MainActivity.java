@@ -3533,8 +3533,8 @@ public final class MainActivity extends Activity {
                         + "请告诉他可在 设置 → 功能设置 打开「联网搜索」。\n");
             }
         } catch (Throwable ignored) {}
-        sb.append("【终端】可以用 shell__run 执行系统命令（/system/bin/sh，以本应用身份运行，没有 root）；"
-                + "查设备信息、跑命令时用它。\n");
+        sb.append("【终端】可以用 shell__run 执行命令：终端是 busybox 环境（ash，带 wget/tar/unzip/awk/sed/grep/vi 等 applet），"
+                + "以本应用身份运行，没有 root；查设备信息、下载文件、处理文本时用它。\n");
         sb.append("【当前时间】").append(nowLine()).append("\n");
         sb.append("需要日期、星期、时间时直接以上面这行为准，不要猜测，也不要说自己拿不到时间。\n");
         sb.append("工具失败要如实说明，不要编造结果。\n");

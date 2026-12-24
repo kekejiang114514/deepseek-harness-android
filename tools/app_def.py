@@ -73,8 +73,8 @@ def build_dshandroid_app():
     a.label = 'DShAndroid'
     a.icon_attr = ('icon', 0x7F010000)
     a.round_icon_attr = ('roundIcon', 0x7F010000)
-    a.version_code = 157
-    a.version_name = '1.7-beta18'
+    a.version_code = 158
+    a.version_name = '1.7-beta19'
     a.min_sdk = 23
     a.target_sdk = 29
     a.compile_sdk = 34
@@ -105,6 +105,8 @@ def build_dshandroid_app():
         ('largeHeap', TYPE_BOOL, True),
         # 应用级主题也指向同一个样式：有些 ROM 的启动页读的是 application 主题
         ('theme', TYPE_REF, 0x7F030000),
+        # 把 native 库解到 lib 目录（libbusybox.so 要作为可执行文件跑）
+        ('extractNativeLibs', TYPE_BOOL, True),
     ]
     # 主界面
     a.components.append(ComponentDef(

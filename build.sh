@@ -101,7 +101,8 @@ else
     s:res/mipmap/ic_launcher.png="$APP/res/mipmap/ic_launcher.png" \
     z:res/xml/accessibility_service_config.xml="$OUT/res/xml/accessibility_service_config.xml" \
     z:assets/dsh_boot.js="$APP/assets/dsh_boot.js" \
-    z:assets/deepseek_logo.png="$APP/assets/deepseek_logo.png"
+    z:assets/deepseek_logo.png="$APP/assets/deepseek_logo.png" \
+    z:lib/arm64-v8a/libbusybox.so="$APP/libs/arm64-v8a/libbusybox.so"
 fi
 
 if [ -n "$SKIP_SIGN" ]; then

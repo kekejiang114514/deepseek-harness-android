@@ -1,22 +1,30 @@
 package com.dsh.android.tools;
 
+import android.content.Context;
+
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
+import java.util.Map;
 
 /**
- * 命令执行：通过系统的 {@code /system/bin/sh} 跑命令。
+ * 命令执行：优先用随包带的 busybox（Termux 风格的多合一二进制，ash + wget/tar/unzip/awk/vi 等 300 多个 applet），
+ * 找不到时退回系统的 {@code /system/bin/sh}。
  *
- * <p>不引入 rootfs 或 proot——那会让安装包涨十几兆，还要按 ABI 附带原生库。
- * 系统自带的 sh + toybox 已经覆盖 ls / cat / ps / df / getprop / dumpsys 等常用命令，
- * 对"查看设备状态"这个场景足够了。
+ * <p>busybox 作为 native 库（lib/arm64-v8a/libbusybox.so）随包安装，Android 会把它解到
+ * 应用可执行的 lib 目录，规避了 Android 10 起对应用私有目录 exec 的限制。
  *
- * <p>权限边界：以本应用身份运行，只能访问应用有权访问的路径；
- * 没有 root 就做不了需要 root 的事，这是 Android 的沙箱决定的，不是限制做少了。
+ * <p>权限边界：以本应用身份运行，只能访问应用有权访问的路径；没有 root 就做不了需要 root 的事。
  */
 public final class ShellEngine {
 
+    private static final String BB_LIB = "libbusybox.so";
     private static final int MAX_OUTPUT = 20000;
     private static final int DEFAULT_TIMEOUT = 20000;
+
+    private static boolean scanned;
+    private static String bbPath;
+    private static String appletDir;
 
     private ShellEngine() {}
 
@@ -28,23 +36,111 @@ public final class ShellEngine {
         public String error;
     }
 
-    public static Result run(String command, int timeoutMs) {
-        Result r = new Result();
+    /** 随包带的 busybox 可执行文件路径；没有就返回 null。 */
+    public static String busybox(Context ctx) {
+        if (scanned) return bbPath;
+        scanned = true;
+        try {
+            File f = new File(ctx.getApplicationInfo().nativeLibraryDir, BB_LIB);
+            if (f.exists() && f.canExecute()) bbPath = f.getAbsolutePath();
+        } catch (Throwable ignored) {}
+        return bbPath;
+    }
+
+    /** busybox 的 applet 软链目录（首次使用时 busybox --install -s 生成），把它放进 PATH。 */
+    public static String appletDir(Context ctx) {
+        if (appletDir != null) return appletDir;
+        String bb = busybox(ctx);
+        if (bb == null) return null;
+        try {
+            File dir = new File(ctx.getFilesDir(), "bbbin");
+            File marker = new File(dir, ".installed");
+            if (!marker.exists()) {
+                if (!dir.exists()) dir.mkdirs();
+                Process p = new ProcessBuilder(bb, "--install", "-s", dir.getAbsolutePath())
+                        .redirectErrorStream(true).start();
+                drain(p.getInputStream());
+                p.waitFor();
+                marker.createNewFile();
+            }
+            File probe = new File(dir, "sh");
+            if (!probe.exists()) return null;
+            appletDir = dir.getAbsolutePath();
+        } catch (Throwable t) {
+            appletDir = null;
+        }
+        return appletDir;
+    }
+
+    /** 给子进程准备环境变量：PATH（busybox applet 在前）、HOME、TMPDIR、TERM。 */
+    public static void applyEnv(Context ctx, ProcessBuilder pb) {
+        Map<String, String> env = pb.environment();
+        String ad = appletDir(ctx);
+        String path = (ad == null ? "" : ad + ":") + "/system/bin:/system/xbin:/product/bin:/vendor/bin";
+        env.put("PATH", path);
+        try {
+            File home = new File(ctx.getFilesDir(), "home");
+            if (!home.exists()) home.mkdirs();
+            File tmp = new File(ctx.getFilesDir(), "tmp");
+            if (!tmp.exists()) tmp.mkdirs();
+            env.put("HOME", home.getAbsolutePath());
+            env.put("TMPDIR", tmp.getAbsolutePath());
+            pb.directory(home);
+        } catch (Throwable ignored) {}
+        env.put("TERM", "xterm-256color");
+        env.put("LANG", "en_US.UTF-8");
+    }
+
+    /** 起一个可用的 shell 的命令行：有 busybox 用 busybox ash，否则系统 sh。 */
+    public static String[] shellCommand(Context ctx, String... extra) {
+        String bb = busybox(ctx);
+        String[] out;
+        if (bb != null) {
+            out = new String[2 + (extra == null ? 0 : extra.length)];
+            out[0] = bb;
+            out[1] = "sh";
+        } else {
+            out = new String[1 + (extra == null ? 0 : extra.length)];
+            out[0] = "/system/bin/sh";
+        }
+        if (extra != null) {
+            for (int i = 0; i < extra.length; i++) out[out.length - extra.length + i] = extra[i];
+        }
+        return out;
+    }
+
+    /** 带 Context：有 busybox 就用它跑命令，否则退回系统 sh。 */
+    public static Result run(Context ctx, String command, int timeoutMs) {
         if (command == null || command.trim().length() == 0) {
+            Result r = new Result();
             r.error = "命令为空";
             return r;
         }
-        int timeout = timeoutMs <= 0 ? DEFAULT_TIMEOUT : Math.min(timeoutMs, 120000);
+        ProcessBuilder pb = new ProcessBuilder(shellCommand(ctx, "-c", command));
+        if (ctx != null) applyEnv(ctx, pb);
+        pb.redirectErrorStream(false);
+        return exec(pb, timeoutMs);
+    }
 
+    /** 旧接口：系统 sh 直接跑（没有 Context，用不了 busybox）。 */
+    public static Result run(String command, int timeoutMs) {
+        if (command == null || command.trim().length() == 0) {
+            Result r = new Result();
+            r.error = "命令为空";
+            return r;
+        }
+        return exec(new ProcessBuilder("/system/bin/sh", "-c", command), timeoutMs);
+    }
+
+    private static Result exec(ProcessBuilder pb, int timeoutMs) {
+        Result r = new Result();
+        int timeout = timeoutMs <= 0 ? DEFAULT_TIMEOUT : Math.min(timeoutMs, 120000);
         Process p = null;
         try {
-            p = new ProcessBuilder("/system/bin/sh", "-c", command)
-                    .redirectErrorStream(false)
-                    .start();
+            p = pb.start();
             final Process proc = p;
             final long deadline = System.currentTimeMillis() + timeout;
 
-            // 两个流都要读，否则输出一多就会卡住
             final String[] outHolder = new String[1];
             final String[] errHolder = new String[1];
             Thread t1 = new Thread(new Runnable() {
@@ -80,6 +176,14 @@ public final class ShellEngine {
         } finally {
             if (p != null) p.destroy();
         }
+    }
+
+    private static void drain(InputStream in) {
+        try {
+            byte[] buf = new byte[4096];
+            while (in.read(buf) > 0) { /* 丢弃 */ }
+            in.close();
+        } catch (Throwable ignored) {}
     }
 
     private static String read(InputStream in) {
