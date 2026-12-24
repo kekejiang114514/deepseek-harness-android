@@ -101,6 +101,9 @@ public final class MainActivity extends Activity {
         super.attachBaseContext(base.createConfigurationContext(cfg));
     }
 
+    /** 真正的初始化是否已经跑完（onResume 在它之前会被跳过）。 */
+    private boolean bootDone = false;
+
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // 必须在 setContentView 之前：彻底去掉系统标题栏（ActionBar）
@@ -108,13 +111,38 @@ public final class MainActivity extends Activity {
         android.app.ActionBar ab = getActionBar();
         if (ab != null) ab.hide();
         FontScale.apply(this);
+        Theme.init(this);
         com.dsh.android.kernel.AppLog.i(this, "启动", "版本 " + C.VERSION);
-        installCrashGuard();
+
+        // 第一帧先画自己的启动画面（深色底 + 应用图标）。初始化慢，如果卡在 onCreate 里，
+        // 这段时间显示的是系统的启动预览窗口（白底带应用名那一页）；先把启动画面画出来，
+        // 那一页就被替换掉了。
+        LinearLayout ph = new LinearLayout(this);
+        ph.setOrientation(LinearLayout.VERTICAL);
+        ph.setGravity(Gravity.CENTER);
+        ph.setBackgroundColor(Theme.bg());
+        android.widget.ImageView icon = new android.widget.ImageView(this);
         try {
-            boot();
-        } catch (Throwable t) {
-            showFatal(t);
-        }
+            icon.setImageDrawable(getPackageManager().getApplicationIcon(getPackageName()));
+        } catch (Throwable ignored) {}
+        ph.addView(icon, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        setContentView(ph);
+        splashDone = true;
+
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            public void run() {
+                if (isFinishing() || bootDone) return;
+                installCrashGuard();
+                try {
+                    boot();
+                    bootDone = true;
+                    fadeInContent();
+                    resumeWork();
+                } catch (Throwable t) {
+                    showFatal(t);
+                }
+            }
+        }, 32);
     }
 
     private void boot() {
@@ -465,6 +493,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 初始化还没跑（第一帧的启动画面期间），这里先不动，等 boot() 结束会再调一次
+        if (!bootDone) return;
+        resumeWork();
+    }
+
+    /** 回到前台要做的事；启动初始化跑完时也直接调一次。 */
+    private void resumeWork() {
         // 悬浮窗上的暂停/继续按钮通过它回调到这一页
         com.dsh.android.kernel.RunStatus.setControl(new com.dsh.android.kernel.RunStatus.Control() {
             public void pause() { runOnUiThread(new Runnable() { public void run() { pauseRun(); } }); }
