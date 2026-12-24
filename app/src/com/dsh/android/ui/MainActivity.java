@@ -984,6 +984,21 @@ public final class MainActivity extends Activity {
         LinearLayout modelList = new LinearLayout(this);
         modelList.setOrientation(LinearLayout.VERTICAL);
 
+        if (ps.items().isEmpty()) {
+            TextView empty = popupHint("还没有配置 AI 服务商 · 点此添加");
+            empty.setTextColor(Theme.link());
+            empty.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (modelPopup != null) modelPopup.dismiss();
+                    android.content.Intent it =
+                            new android.content.Intent(MainActivity.this, SettingsActivity.class);
+                    it.putExtra("page", 20);
+                    startActivity(it);
+                }
+            });
+            modelList.addView(empty);
+        }
+
         boolean missingCache = false;
         for (int i = 0; i < ps.items().size(); i++) {
             final int idx = i;
@@ -3647,11 +3662,34 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
+    /** 没有任何服务商配置时先提示去添加。 */
+    private boolean ensureProvider() {
+        com.dsh.android.kernel.Profiles ps =
+                new com.dsh.android.kernel.SessionStore(this).profiles();
+        com.dsh.android.kernel.Profiles.Profile cur = ps.active();
+        if (cur != null && cur.baseUrl != null && cur.baseUrl.trim().length() > 0) return true;
+        new AppDialog.Builder(this)
+                .setTitle("还没有配置 AI 服务商")
+                .setMessage("先添加一个服务商（地址与 API Key）才能开始对话。")
+                .setPositiveButton("去添加", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        android.content.Intent it = new android.content.Intent(
+                                MainActivity.this, SettingsActivity.class);
+                        it.putExtra("page", 20);
+                        startActivity(it);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+        return false;
+    }
+
     private void onSend() {
         if (running) {
             pauseRun();
             return;
         }
+        if (!ensureProvider()) return;
         if (sendMode == MODE_CONTINUE && input.getText().toString().trim().length() == 0) {
             continueRun();
             return;

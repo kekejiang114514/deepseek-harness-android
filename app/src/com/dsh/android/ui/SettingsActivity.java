@@ -1957,12 +1957,11 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
                     }));
                     items.add(MiniMenu.Item.of("删除", new Runnable() {
                         public void run() {
-                            if (profiles.items().size() <= 1) {
-                                toast("至少保留一份配置");
-                                return;
-                            }
+                            String nm = profiles.get(idx) == null ? "" : profiles.get(idx).name;
                             profiles.remove(idx);
                             store.saveProfiles(profiles);
+                            toast("已删除「" + nm + "」"
+                                    + (profiles.items().isEmpty() ? "，当前没有配置" : ""));
                             fillBody();
                         }
                     }));
@@ -2536,6 +2535,9 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
 
     /** id, 名称, 说明, 默认地址, 自动追加 /v1, 图标色, 图标字符, 短名 */
     private static final String[][] AI_PROVIDERS = {
+            {"deepseek", "DeepSeek",
+                    "DeepSeek 官方 API（deepseek-chat / deepseek-flash）",
+                    "https://api.deepseek.com", "1", "#4D6BFE", "D", "DeepSeek"},
             {"openai", "OpenAI / Compatible API",
                     "支持 Codex、DeepSeek、Moonshot、Groq 等兼容厂商",
                     "https://api.openai.com", "1", "#0EA5E9", "O", "OpenAI"},
@@ -2548,8 +2550,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
             {"xai", "xAI (Grok)",
                     "支持 Grok 系列模型",
                     "https://api.x.ai", "1", "#111827", "x", "Grok"},
-            {"kimi", "Kimi Code",
-                    "Kimi Coding Plan —— 使用 Kimi 账号登录",
+            {"kimi", "Kimi（Moonshot）",
+                    "支持 Kimi K2 等 moonshot 系列模型",
                     "https://api.moonshot.cn", "1", "#5B5BD6", "K", "Kimi"},
             {"openrouter", "OpenRouter",
                     "聚合 GPT、Claude、Gemini、Llama 等主流模型",

@@ -388,12 +388,20 @@ public final class SessionStore {
             pf.apiKey = SecureStore.open(pf.apiKey);
         }
         if (p.items().isEmpty()) {
-            p.migrateLegacy(sp.getString(com.dsh.android.kernel.C.KEY_BASE_URL, ""),
-                    com.dsh.android.kernel.SecureStore.readKey(sp),
-                    sp.getString(com.dsh.android.kernel.C.KEY_MODEL, ""),
-                    sp.getString(com.dsh.android.kernel.C.KEY_REASONING, "medium"),
-                    com.dsh.android.kernel.C.DEFAULT_BASE_URL);
-            saveProfiles(p);
+            // 只有旧版本留下过地址/密钥才迁移出一份默认档案；
+            // 全新安装时不预设任何接口，让用户自己添加。
+            String legacyBase = sp.getString(com.dsh.android.kernel.C.KEY_BASE_URL, "");
+            String legacyKey = com.dsh.android.kernel.SecureStore.readKey(sp);
+            String legacyModel = sp.getString(com.dsh.android.kernel.C.KEY_MODEL, "");
+            boolean hasLegacy = (legacyBase != null && legacyBase.trim().length() > 0)
+                    || (legacyKey != null && legacyKey.trim().length() > 0)
+                    || (legacyModel != null && legacyModel.trim().length() > 0);
+            if (hasLegacy) {
+                p.migrateLegacy(legacyBase, legacyKey, legacyModel,
+                        sp.getString(com.dsh.android.kernel.C.KEY_REASONING, "medium"),
+                        com.dsh.android.kernel.C.DEFAULT_BASE_URL);
+                saveProfiles(p);
+            }
         }
         return p;
     }
@@ -419,6 +427,11 @@ public final class SessionStore {
             e.putString(com.dsh.android.kernel.C.KEY_API_FORMAT,
                     "responses".equals(cur.format) ? com.dsh.android.kernel.C.FORMAT_RESPONSES
                                                    : com.dsh.android.kernel.C.FORMAT_CHAT);
+        } else {
+            // 档案全删光了：旧的单份设置也一起清空
+            e.putString(com.dsh.android.kernel.C.KEY_BASE_URL, "");
+            com.dsh.android.kernel.SecureStore.putKey(e, "");
+            e.putString(com.dsh.android.kernel.C.KEY_MODEL, "");
         }
         e.apply();
     }
