@@ -997,8 +997,11 @@ public final class MainActivity extends Activity {
             java.util.List<String> models = cachedModelsFor(pf.baseUrl);
             if (models.isEmpty()) {
                 missingCache = true;
-                TextView pending = popupHint(activeProfile ? "读取中…" : "点这里读取该接口的模型");
-                pending.setTextColor(Theme.link());
+                String err = modelsErrorByBase.get(pf.baseUrl == null ? "" : pf.baseUrl);
+                TextView pending = popupHint(err != null
+                        ? ("读取失败：" + err + " · 点此重试")
+                        : (activeProfile ? "读取中…" : "点这里读取该接口的模型"));
+                pending.setTextColor(err != null ? Theme.danger() : Theme.link());
                 pending.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) { fetchModelsFor(idx); }
                 });
@@ -1570,6 +1573,9 @@ public final class MainActivity extends Activity {
     /** 每套接口各自缓存一份模型列表，键是接口地址。 */
     private final java.util.Map<String, java.util.List<String>> modelsByBase =
             new java.util.HashMap<String, java.util.List<String>>();
+    /** 最近一次读取模型列表失败的原因，用于在弹层里显示。 */
+    private final java.util.Map<String, String> modelsErrorByBase =
+            new java.util.HashMap<String, String>();
 
     private java.util.List<String> cachedModelsFor(String base) {
         java.util.List<String> got = modelsByBase.get(base == null ? "" : base);
@@ -1599,10 +1605,21 @@ public final class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 List<String> got = null;
+                String err = null;
                 try {
                     got = LlmClient.fetchModels(base, key, MainActivity.this);
-                } catch (Throwable ignored) {}
-                if (got == null || got.isEmpty()) return;
+                } catch (Throwable t) {
+                    err = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                }
+                if (got == null || got.isEmpty()) {
+                    final String fe = err == null ? "空列表" : err;
+                    modelsErrorByBase.put(base == null ? "" : base, fe);
+                    runOnUiThread(new Runnable() {
+                        public void run() { refillModelPopup(); }
+                    });
+                    return;
+                }
+                modelsErrorByBase.remove(base == null ? "" : base);
                 modelsByBase.put(base, got);
                 final String curBase = prefs().getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
                 if (base.equals(curBase)) {
@@ -1619,9 +1636,12 @@ public final class MainActivity extends Activity {
 
     /** 用户主动点「读取该接口的模型」。 */
     private void fetchModelsFor(final int idx) {
-        modelsByBase.remove(new com.dsh.android.kernel.SessionStore(this)
-                .profiles().items().get(idx).baseUrl);
+        String base = new com.dsh.android.kernel.SessionStore(this)
+                .profiles().items().get(idx).baseUrl;
+        modelsByBase.remove(base);
+        modelsErrorByBase.remove(base == null ? "" : base);
         prefetchModels(idx);
+        refillModelPopup();
         Snack.show(this, "正在读取模型列表…");
     }
 
