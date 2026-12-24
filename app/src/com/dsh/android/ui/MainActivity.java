@@ -58,6 +58,12 @@ public final class MainActivity extends Activity {
     private IconView sendIcon;
     /** 「继续思考」胶囊：暂停后出现，点它接着上次的回答写。 */
     private TextView continuePill;
+    /** 报错胶囊：请求失败时显示原因，点它复制完整报错。 */
+    private TextView errorCapsule;
+    private String lastErrorText = "";
+    /** 本轮是否已经显示过报错胶囊 / 本轮收到的正文字数（用于判断“空回复”）。 */
+    private boolean errorShown = false;
+    private int runTextChars = 0;
     private TextView titleView;
     /** 运行中的工具胶囊，按工具名排队；onToolResult 只带名字，没有调用 id。 */
     private final java.util.Map<String, java.util.ArrayDeque<ToolPill>> runningPills =
@@ -2449,6 +2455,8 @@ public final class MainActivity extends Activity {
 
     private void renderHistory() {
         messages.removeAllViews();
+        errorCapsule = null;
+        continuePill = null;
         JSONArray hist = sessions.loadCurrentHistory();
         // 卡片直接从历史里重建：问题和选项在 tool_calls 参数里，
         // 用户的选择在紧跟着的 tool 结果里，一份数据就够
@@ -2475,7 +2483,8 @@ public final class MainActivity extends Activity {
                 if (o.optBoolean("hidden", false)) continue;
                 addUserBubble(content);
                 shown++;
-            } else if ("assistant".equals(role) && content.length() > 0) {
+            } else if ("assistant".equals(role)
+                    && (content.length() > 0 || o.optString("reasoning", "").length() > 0)) {
                 // 存过思考过程就补一个思考块，默认折叠
                 String think = o.optString("reasoning", "");
                 if (think.length() > 0) {
@@ -2489,7 +2498,7 @@ public final class MainActivity extends Activity {
                     messages.addView(tb);
                 }
                 addServerCallsReplay(o);
-                addAssistantBubble(content);
+                if (content.length() > 0) addAssistantBubble(content);
                 if (o.optBoolean("interrupted", false)) {
                     addIconNotice(IconView.PAUSE, "这段回答被暂停过 · 点下方「继续思考」接着写");
                 }
@@ -2552,6 +2561,44 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(6), dp(2), dp(6), dp(12));
         messages.addView(continuePill, lp);
+    }
+
+    /** 报错胶囊：把接口返回的原因显示出来，点一下复制全文。 */
+    private void addErrorCapsule(String detail) {
+        dropErrorCapsule();
+        lastErrorText = detail == null ? "" : detail;
+        errorShown = true;
+        String one = lastErrorText.replace("\n", " ").replace("\r", " ").trim();
+        if (one.length() > 70) one = one.substring(0, 70) + "…";
+        errorCapsule = new TextView(this);
+        errorCapsule.setText("\u26A0 请求失败：" + one + "\n点击复制完整报错");
+        errorCapsule.setTextSize(13);
+        errorCapsule.setTextColor(Theme.danger());
+        errorCapsule.setPadding(dp(14), dp(8), dp(14), dp(8));
+        errorCapsule.setBackground(Theme.round(Theme.surface2(), 18f, this));
+        errorCapsule.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                            "dshandroid-error", lastErrorText));
+                    Snack.show(MainActivity.this, "已复制报错信息");
+                } catch (Throwable ignored) {}
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(6), dp(2), dp(6), dp(12));
+        messages.addView(errorCapsule, lp);
+        scrollBottom();
+    }
+
+    private void dropErrorCapsule() {
+        if (errorCapsule != null && errorCapsule.getParent() == messages) {
+            messages.removeView(errorCapsule);
+        }
+        errorCapsule = null;
     }
 
     /** 把聊天里的「继续思考」胶囊去掉（开始继续 / 发新消息 / 重绘时）。 */
@@ -2805,7 +2852,7 @@ public final class MainActivity extends Activity {
                 } catch (final Throwable t) {
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            addAssistantBubble("请求失败：" + t.getMessage());
+                            addErrorCapsule("请求失败：" + t.getMessage());
                         }
                     });
                 } finally {
@@ -3677,7 +3724,7 @@ public final class MainActivity extends Activity {
                 } catch (final Throwable t) {
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            addAssistantBubble("请求失败：" + t.getMessage());
+                            addErrorCapsule("请求失败：" + t.getMessage());
                             scrollBottom();
                         }
                     });
@@ -3804,7 +3851,7 @@ public final class MainActivity extends Activity {
                     com.dsh.android.kernel.AppLog.i(MainActivity.this, "错误", "请求失败：" + t);
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            addAssistantBubble("请求失败：" + t.getMessage());
+                            addErrorCapsule("请求失败：" + t.getMessage());
                             scrollBottom();
                         }
                     });
@@ -4459,7 +4506,7 @@ public final class MainActivity extends Activity {
                 } catch (final Throwable t) {
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            addAssistantBubble("请求失败：" + t.getMessage());
+                            addErrorCapsule("请求失败：" + t.getMessage());
                         }
                     });
                 } finally {
@@ -4483,6 +4530,12 @@ public final class MainActivity extends Activity {
         // 流式期间是直接往界面追加气泡的，没有操作行。
         // 收尾重绘一次，这条新回答下面才会出现分支/复制/重新生成。
         try { renderHistory(); } catch (Throwable ignored) {}
+        // renderHistory 会清空消息区：报错胶囊 / 空回复提示要补回来
+        if (errorShown && lastErrorText.length() > 0) {
+            addErrorCapsule(lastErrorText);
+        } else if (runTextChars == 0 && runToolCount == 0) {
+            addErrorCapsule("模型没有返回任何内容（可能是余额/额度用尽、被内容拦截，或接口异常）");
+        }
         scrollBottom();
     }
 
@@ -4491,6 +4544,10 @@ public final class MainActivity extends Activity {
         if (taskBar == null) return;
         runStartMs = System.currentTimeMillis();
         runToolCount = 0;
+        errorShown = false;
+        lastErrorText = "";
+        runTextChars = 0;
+        dropErrorCapsule();
         taskBar.setText("运行中 · 0 个工具 · 0s");
         taskBar.setAlpha(1f);
         taskBar.setVisibility(View.VISIBLE);
@@ -4518,6 +4575,7 @@ public final class MainActivity extends Activity {
     private AgentLoop.Sink sink() {
         return new AgentLoop.Sink() {
             public void onDelta(final String delta) {
+                runTextChars += delta == null ? 0 : delta.length();
                 runOnUiThread(new Runnable() {
                     public void run() {
                         // 正文开始：思考块收起，只留「思考 · N 字」，点标题可展开
@@ -4628,7 +4686,7 @@ public final class MainActivity extends Activity {
                     public void run() {
                         com.dsh.android.kernel.AppLog.i(MainActivity.this, "错误", String.valueOf(msg));
                         closeTextSegment();
-                        addAssistantBubble("出错了：" + msg);
+                        addErrorCapsule(String.valueOf(msg));
                         scrollBottom();
                     }
                 });
