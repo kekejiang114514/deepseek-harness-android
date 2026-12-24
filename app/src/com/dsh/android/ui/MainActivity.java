@@ -56,6 +56,8 @@ public final class MainActivity extends Activity {
     private EditText input;
     private FrameLayout sendBtn;
     private IconView sendIcon;
+    /** 「继续思考」胶囊：暂停后出现，点它接着上次的回答写。 */
+    private TextView continuePill;
     private TextView titleView;
     /** 运行中的工具胶囊，按工具名排队；onToolResult 只带名字，没有调用 id。 */
     private final java.util.Map<String, java.util.ArrayDeque<ToolPill>> runningPills =
@@ -782,6 +784,23 @@ public final class MainActivity extends Activity {
         composer.addView(imageChip, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 「继续思考」胶囊：被暂停的回答要能接着写，但发送按钮始终是发送，
+        // 免得想补充内容再发时被误当成「继续」。
+        continuePill = new TextView(this);
+        continuePill.setText("\u25B8 继续思考");
+        continuePill.setTextSize(13);
+        continuePill.setTextColor(Theme.link());
+        continuePill.setPadding(dp(14), dp(8), dp(14), dp(8));
+        continuePill.setBackground(Theme.round(Theme.primarySoft(), 18f, this));
+        continuePill.setVisibility(View.GONE);
+        continuePill.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { continueRun(); }
+        });
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cpLp.setMargins(0, 0, 0, dp(6));
+        composer.addView(continuePill, cpLp);
+
         composer.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -793,7 +812,6 @@ public final class MainActivity extends Activity {
         sendBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (running) pauseRun();
-                else if (sendMode == MODE_CONTINUE && input.getText().toString().trim().length() == 0) continueRun();
                 else onSend();
             }
         });
@@ -2214,6 +2232,8 @@ public final class MainActivity extends Activity {
                         }
                         Snack.show(MainActivity.this, "已删除 " + n + " 个会话");
                         toggleSelectMode();
+                        renderHistory();
+                        updateTitle(currentTitle());
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -2388,6 +2408,12 @@ public final class MainActivity extends Activity {
                         refreshDrawer();
                         renderHistory();
                         updateTitle(currentTitle());
+                        Snack.show(MainActivity.this, "已删除会话");
+                        if (drawerList != null) {
+                            drawerList.post(new Runnable() {
+                                public void run() { refreshDrawer(); }
+                            });
+                        }
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -2482,7 +2508,7 @@ public final class MainActivity extends Activity {
                 addServerCallsReplay(o);
                 addAssistantBubble(content);
                 if (o.optBoolean("interrupted", false)) {
-                    addIconNotice(IconView.PAUSE, "这段回答被暂停过 · 点右下继续");
+                    addIconNotice(IconView.PAUSE, "这段回答被暂停过 · 点下方「继续思考」接着写");
                 }
                 shown++;
             }
@@ -3581,7 +3607,7 @@ public final class MainActivity extends Activity {
         loop.pause();
         // 工具线程可能正卡在「等你选」上，一并放行，否则会干等到超时
         AskBridge.cancelPending("已暂停");
-        Snack.show(this, "已暂停，点右下继续");
+        Snack.show(this, "已暂停，点「继续思考」接着写");
     }
 
     /** 历史里最后一条 assistant 是不是被暂停中断的（中间没有新提问就算）。 */
@@ -3601,7 +3627,8 @@ public final class MainActivity extends Activity {
         if (running || sendBtn == null) return;
         boolean inter = tailInterrupted(sessions.loadCurrentHistory());
         pausedNow = inter;
-        setSendMode(inter ? MODE_CONTINUE : MODE_SEND);
+        setSendMode(MODE_SEND);
+        if (continuePill != null) continuePill.setVisibility(inter ? View.VISIBLE : View.GONE);
     }
 
     /** 接着上次被暂停的回答继续写。 */
@@ -3614,12 +3641,14 @@ public final class MainActivity extends Activity {
         final int pathFrom = hist.length();
         boolean interrupted = tailInterrupted(hist);
         if (!interrupted) {
+            if (continuePill != null) continuePill.setVisibility(View.GONE);
             setSendMode(MODE_SEND);
             Snack.show(this, "没有可继续的回答");
             return;
         }
 
         pausedNow = false;
+        if (continuePill != null) continuePill.setVisibility(View.GONE);
         streamingBuf.setLength(0);
         streamingView = null;
         liveThinking = null;
@@ -3680,10 +3709,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!ensureProvider()) return;
-        if (sendMode == MODE_CONTINUE && input.getText().toString().trim().length() == 0) {
-            continueRun();
-            return;
-        }
+        if (continuePill != null) continuePill.setVisibility(View.GONE);
         final String typed = input.getText().toString().trim();
         // 允许「只发附件」：有附件时文本可以为空
         if (typed.length() == 0 && attaches.isEmpty() && images.isEmpty()) return;
@@ -4582,7 +4608,7 @@ public final class MainActivity extends Activity {
                     public void run() {
                         pausedNow = true;
                         closeTextSegment();
-                        addIconNotice(IconView.PAUSE, "已暂停 · 点右下继续");
+                        addIconNotice(IconView.PAUSE, "已暂停 · 点下方「继续思考」接着写");
                         scrollBottom();
                     }
                 });
