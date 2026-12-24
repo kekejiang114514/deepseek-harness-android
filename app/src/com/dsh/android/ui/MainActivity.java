@@ -113,6 +113,18 @@ public final class MainActivity extends Activity {
         FontScale.apply(this);
         Theme.init(this);
         com.dsh.android.kernel.AppLog.i(this, "启动", "版本 " + C.VERSION);
+        // 自检：主题里的启动预览相关属性到底有没有生效（排查启动白页用）
+        try {
+            android.content.res.TypedArray ta = getTheme().obtainStyledAttributes(new int[]{
+                    android.R.attr.windowDisablePreview,
+                    android.R.attr.windowIsTranslucent,
+                    android.R.attr.windowNoTitle,
+                    android.R.attr.windowIsFloating});
+            com.dsh.android.kernel.AppLog.i(this, "启动", "主题 disablePreview="
+                    + ta.getBoolean(0, false) + " translucent=" + ta.getBoolean(1, false)
+                    + " noTitle=" + ta.getBoolean(2, false) + " floating=" + ta.getBoolean(3, false));
+            ta.recycle();
+        } catch (Throwable ignored) {}
 
         // 第一帧先画自己的启动画面（深色底 + 应用图标）。初始化慢，如果卡在 onCreate 里，
         // 这段时间显示的是系统的启动预览窗口（白底带应用名那一页）；先把启动画面画出来，
