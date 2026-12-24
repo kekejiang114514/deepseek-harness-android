@@ -56,12 +56,14 @@ class ComponentDef(object):
 
 class ResourceDef(object):
     """resources.arsc 里的一个资源条目。"""
-    __slots__ = ('type_name', 'res_name', 'file_path')
+    __slots__ = ('type_name', 'res_name', 'file_path', 'parent', 'items')
 
-    def __init__(self, type_name, res_name, file_path):
+    def __init__(self, type_name, res_name, file_path, parent=0, items=None):
         self.type_name = type_name           # 'mipmap' / 'drawable' / 'string' 等
         self.res_name = res_name             # 'ic_launcher' / 'app_name' 等
         self.file_path = file_path           # APK 内的路径，如 'res/mipmap/ic_launcher.png'
+        self.parent = parent                 # 样式父级资源 ID
+        self.items = items or []             # 样式条目 [(attr_id, dataType, data), ...]
 
 
 def build_dshandroid_app():
@@ -71,8 +73,8 @@ def build_dshandroid_app():
     a.label = 'DShAndroid'
     a.icon_attr = ('icon', 0x7F010000)
     a.round_icon_attr = ('roundIcon', 0x7F010000)
-    a.version_code = 149
-    a.version_name = '1.7-beta10'
+    a.version_code = 150
+    a.version_name = '1.7-beta11'
     a.min_sdk = 23
     a.target_sdk = 29
     a.compile_sdk = 34
@@ -106,7 +108,7 @@ def build_dshandroid_app():
     a.components.append(ComponentDef(
         'activity', '.ui.MainActivity', True,
         attrs=[
-            ('theme', TYPE_REF, 0x0103012c),
+            ('theme', TYPE_REF, 0x7F030000),
             ('windowSoftInputMode', TYPE_INT_HEX, 0x10),
             ('configChanges', TYPE_INT_HEX, 0x06A0),
         ],
@@ -121,7 +123,7 @@ def build_dshandroid_app():
     a.components.append(ComponentDef(
         'activity', '.ui.SettingsActivity', False,
         attrs=[
-            ('theme', TYPE_REF, 0x0103012c),
+            ('theme', TYPE_REF, 0x7F030000),
             ('windowSoftInputMode', TYPE_INT_HEX, 0x10),
             ('configChanges', TYPE_INT_HEX, 0x06A0),
         ],
@@ -130,7 +132,7 @@ def build_dshandroid_app():
     a.components.append(ComponentDef(
         'activity', '.ui.MarketActivity', False,
         attrs=[
-            ('theme', TYPE_REF, 0x0103012c),
+            ('theme', TYPE_REF, 0x7F030000),
             ('windowSoftInputMode', TYPE_INT_HEX, 0x10),
             ('configChanges', TYPE_INT_HEX, 0x06A0),
         ],
@@ -139,7 +141,7 @@ def build_dshandroid_app():
     a.components.append(ComponentDef(
         'activity', '.ui.ComputerActivity', False,
         attrs=[
-            ('theme', TYPE_REF, 0x0103012c),
+            ('theme', TYPE_REF, 0x7F030000),
             ('windowSoftInputMode', TYPE_INT_HEX, 0x10),
             ('configChanges', TYPE_INT_HEX, 0x06A0),
         ],
@@ -148,7 +150,7 @@ def build_dshandroid_app():
     a.components.append(ComponentDef(
         'activity', '.ui.BrowserActivity', False,
         attrs=[
-            ('theme', TYPE_REF, 0x0103012c),
+            ('theme', TYPE_REF, 0x7F030000),
             ('windowSoftInputMode', TYPE_INT_HEX, 0x10),
             ('configChanges', TYPE_INT_HEX, 0x06A0),
         ],
@@ -157,7 +159,7 @@ def build_dshandroid_app():
     a.components.append(ComponentDef(
         'activity', '.ui.TerminalActivity', False,
         attrs=[
-            ('theme', TYPE_REF, 0x0103012c),
+            ('theme', TYPE_REF, 0x7F030000),
             ('windowSoftInputMode', TYPE_INT_HEX, 0x10),
             ('configChanges', TYPE_INT_HEX, 0x06A0),
         ],
@@ -229,6 +231,14 @@ def build_dshandroid_app():
     # 无障碍能力声明（0x7F020000），被上面服务的 meta-data 引用
     a.resources.append(ResourceDef('xml', 'accessibility_service_config',
                                    'res/xml/accessibility_service_config.xml'))
+    # 0x7F030000：启动主题，继承系统浅色无标题栏，关闭系统启动预览窗口（就是启动时那一页白屏）
+    a.resources.append(ResourceDef(
+        'style', 'Theme.DshAndroid', '',
+        parent=0x0103012C,
+        items=[
+            (0x01010222, 0x12, 0xFFFFFFFF),   # android:windowDisablePreview = true
+            (0x01010054, 0x1C, 0xFF151517),   # android:windowBackground = 深色
+        ]))
 
 
     # 回退到 1.5 组件集：删掉 1.6 新增的 service 与 receiver
