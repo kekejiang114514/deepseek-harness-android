@@ -142,7 +142,11 @@ def build(elements, namespaces, attr_ids, ns_lines=None):
 
     def emit(e):
         attr_bytes = b''
-        for a in e.attrs:
+        # Android 的 RetrieveAttributes 用归并扫描读属性（while cur_ident > cur_xml_attr），
+        # 元素里的属性必须按资源 ID 升序排列，否则会跳过/错配属性（android:theme 就是这样被跳过）。
+        # 没有 android 命名空间的属性（package 等，ID 视为 0）排在最后，和 aapt 一致。
+        ordered = sorted(e.attrs, key=lambda a: attr_ids[a.name] if a.ns == 'android' else 0xFFFFFFFF)
+        for a in ordered:
             a_ns = ridx(ANDROID_NS) if a.ns == 'android' else -1
             a_name = aidx(a.name) if a.ns == 'android' else ridx(a.name)
             if a.type == TYPE_STRING:
