@@ -113,6 +113,27 @@ public final class MainActivity extends Activity {
         FontScale.apply(this);
         Theme.init(this);
         com.dsh.android.kernel.AppLog.i(this, "启动", "版本 " + C.VERSION);
+
+        // 主题自检：确认系统有没有按清单里的 android:theme 应用我们的样式
+        try {
+            android.content.pm.ActivityInfo ai = getPackageManager()
+                    .getActivityInfo(getComponentName(), 0);
+            String thName;
+            try {
+                thName = getResources().getResourceName(0x7F030000);
+            } catch (Throwable t) {
+                thName = "err:" + t;
+            }
+            com.dsh.android.kernel.AppLog.i(this, "启动", "ActivityInfo.theme=0x"
+                    + Integer.toHexString(ai.theme) + " res=" + thName);
+        } catch (Throwable ignored) {}
+        // 不管清单有没有生效，这里再手动应用一次我们的主题
+        try {
+            setTheme(0x7F030000);
+        } catch (Throwable t) {
+            com.dsh.android.kernel.AppLog.i(this, "启动", "setTheme 失败：" + t);
+        }
+
         // 自检：主题里的启动预览相关属性到底有没有生效（排查启动白页用）
         try {
             android.content.res.TypedArray ta = getTheme().obtainStyledAttributes(new int[]{
