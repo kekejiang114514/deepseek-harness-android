@@ -784,23 +784,6 @@ public final class MainActivity extends Activity {
         composer.addView(imageChip, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 「继续思考」胶囊：被暂停的回答要能接着写，但发送按钮始终是发送，
-        // 免得想补充内容再发时被误当成「继续」。
-        continuePill = new TextView(this);
-        continuePill.setText("\u25B8 继续思考");
-        continuePill.setTextSize(13);
-        continuePill.setTextColor(Theme.link());
-        continuePill.setPadding(dp(14), dp(8), dp(14), dp(8));
-        continuePill.setBackground(Theme.round(Theme.primarySoft(), 18f, this));
-        continuePill.setVisibility(View.GONE);
-        continuePill.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { continueRun(); }
-        });
-        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cpLp.setMargins(0, 0, 0, dp(6));
-        composer.addView(continuePill, cpLp);
-
         composer.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2548,8 +2531,35 @@ public final class MainActivity extends Activity {
             }
         }
         if (shown == 0) addWelcome();
+        // 最后一条回答是被暂停的：在它下面放一个「继续思考」胶囊
+        if (shown > 0 && tailInterrupted(hist)) addContinuePill();
         refreshSendMode();
         scrollBottom();
+    }
+
+    /** 聊天区里的「继续思考」胶囊：最后一条回答被暂停过时追加在它下面。 */
+    private void addContinuePill() {
+        continuePill = new TextView(this);
+        continuePill.setText("\u25B8 继续思考");
+        continuePill.setTextSize(13);
+        continuePill.setTextColor(Theme.link());
+        continuePill.setPadding(dp(14), dp(8), dp(14), dp(8));
+        continuePill.setBackground(Theme.round(Theme.primarySoft(), 18f, this));
+        continuePill.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { continueRun(); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(6), dp(2), dp(6), dp(12));
+        messages.addView(continuePill, lp);
+    }
+
+    /** 把聊天里的「继续思考」胶囊去掉（开始继续 / 发新消息 / 重绘时）。 */
+    private void dropContinuePill() {
+        if (continuePill != null && continuePill.getParent() == messages) {
+            messages.removeView(continuePill);
+        }
+        continuePill = null;
     }
 
     /**
@@ -3628,7 +3638,6 @@ public final class MainActivity extends Activity {
         boolean inter = tailInterrupted(sessions.loadCurrentHistory());
         pausedNow = inter;
         setSendMode(MODE_SEND);
-        if (continuePill != null) continuePill.setVisibility(inter ? View.VISIBLE : View.GONE);
     }
 
     /** 接着上次被暂停的回答继续写。 */
@@ -3641,14 +3650,14 @@ public final class MainActivity extends Activity {
         final int pathFrom = hist.length();
         boolean interrupted = tailInterrupted(hist);
         if (!interrupted) {
-            if (continuePill != null) continuePill.setVisibility(View.GONE);
+            dropContinuePill();
             setSendMode(MODE_SEND);
             Snack.show(this, "没有可继续的回答");
             return;
         }
 
         pausedNow = false;
-        if (continuePill != null) continuePill.setVisibility(View.GONE);
+        dropContinuePill();
         streamingBuf.setLength(0);
         streamingView = null;
         liveThinking = null;
@@ -3709,7 +3718,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!ensureProvider()) return;
-        if (continuePill != null) continuePill.setVisibility(View.GONE);
+        dropContinuePill();
         final String typed = input.getText().toString().trim();
         // 允许「只发附件」：有附件时文本可以为空
         if (typed.length() == 0 && attaches.isEmpty() && images.isEmpty()) return;
