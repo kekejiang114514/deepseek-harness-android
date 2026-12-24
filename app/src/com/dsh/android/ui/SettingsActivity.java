@@ -159,6 +159,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         qqTick.postDelayed(qqTickRun, 1000);
         refreshValue("__a11y", false);
         refreshA11yHint();
+        // 聊天页的模型弹层可能刚刷新过模型缓存，回到设置页同步一下
+        if (modelHost != null) rebuildModelHost(false);
         // 从系统「显示在其他应用上层」页回来：授权了就补上启动
         if (sp.getBoolean(C.KEY_FLOAT_PENDING, false) && FloatService.canOverlay(this)) {
             sp.edit().putBoolean(C.KEY_FLOAT_PENDING, false)
@@ -4070,7 +4072,8 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         fetchError = null;
         rebuildModelHost(true);
 
-        final String base = sp.getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
+        final String base = new com.dsh.android.kernel.SessionStore(SettingsActivity.this)
+                .activeBase();
         new Thread(new Runnable() {
             public void run() {
                 List<String> got = null;
@@ -4107,24 +4110,15 @@ public final class SettingsActivity extends Activity implements PluginSection.Ho
         }).start();
     }
 
+    /** 与聊天页模型弹层共用同一份 ModelCache，两边读到的列表始终一致。 */
     private List<String> cachedModels() {
-        List<String> list = new ArrayList<String>();
-        String cached = sp.getString(K_MODELS_CACHE, "");
-        if (cached == null || cached.length() == 0) return list;
-        try {
-            JSONArray arr = new JSONArray(cached);
-            for (int i = 0; i < arr.length(); i++) {
-                String id = arr.optString(i, "");
-                if (id != null && id.length() > 0) list.add(id);
-            }
-        } catch (Exception ignored) {}
-        return list;
+        String base = new com.dsh.android.kernel.SessionStore(this).activeBase();
+        return com.dsh.android.kernel.ModelCache.get(this, base);
     }
 
     private void saveModels(List<String> models) {
-        JSONArray arr = new JSONArray();
-        for (int i = 0; i < models.size(); i++) arr.put(models.get(i));
-        sp.edit().putString(K_MODELS_CACHE, arr.toString()).apply();
+        String base = new com.dsh.android.kernel.SessionStore(this).activeBase();
+        com.dsh.android.kernel.ModelCache.put(this, base, models);
     }
 
     /** 当前模型名（无则空串，界面自己兜底）。 */

@@ -1576,37 +1576,18 @@ public final class MainActivity extends Activity {
         if (modelPopup != null) modelPopup.dismiss();
     }
 
+    /** 当前生效接口的模型列表（与设置页共用 ModelCache）。 */
     private List<String> cachedModels() {
-        List<String> out = new java.util.ArrayList<String>();
-        try {
-            String raw = prefs().getString("models_cache", "");
-            if (raw == null || raw.length() == 0) return out;
-            org.json.JSONArray arr = new org.json.JSONArray(raw);
-            for (int i = 0; i < arr.length(); i++) out.add(arr.optString(i, ""));
-        } catch (Exception ignored) {}
-        return out;
+        return com.dsh.android.kernel.ModelCache.get(this,
+                new com.dsh.android.kernel.SessionStore(this).activeBase());
     }
 
-    /** 每套接口各自缓存一份模型列表，键是接口地址。 */
-    private final java.util.Map<String, java.util.List<String>> modelsByBase =
-            new java.util.HashMap<String, java.util.List<String>>();
     /** 最近一次读取模型列表失败的原因，用于在弹层里显示。 */
     private final java.util.Map<String, String> modelsErrorByBase =
             new java.util.HashMap<String, String>();
 
     private java.util.List<String> cachedModelsFor(String base) {
-        java.util.List<String> got = modelsByBase.get(base == null ? "" : base);
-        if (got != null) return got;
-        // 当前接口沿用它原来的缓存文件，避免重复请求
-        String curBase = prefs().getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
-        if (base != null && base.equals(curBase)) {
-            java.util.List<String> legacy = cachedModels();
-            if (!legacy.isEmpty()) {
-                modelsByBase.put(base, legacy);
-                return legacy;
-            }
-        }
-        return new java.util.ArrayList<String>();
+        return com.dsh.android.kernel.ModelCache.get(this, base);
     }
 
     /** 后台读取某一套接口的模型列表，回来后重绘弹层。 */
@@ -1618,7 +1599,7 @@ public final class MainActivity extends Activity {
         final String base = ps.items().get(idx).baseUrl;
         final String key = ps.items().get(idx).apiKey;
         if (base == null || base.length() == 0 || key == null || key.length() == 0) return;
-        if (modelsByBase.containsKey(base)) return;
+        if (!com.dsh.android.kernel.ModelCache.get(MainActivity.this, base).isEmpty()) return;
         new Thread(new Runnable() {
             public void run() {
                 List<String> got = null;
@@ -1637,13 +1618,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 modelsErrorByBase.remove(base == null ? "" : base);
-                modelsByBase.put(base, got);
-                final String curBase = prefs().getString(C.KEY_BASE_URL, C.DEFAULT_BASE_URL);
-                if (base.equals(curBase)) {
-                    org.json.JSONArray arr = new org.json.JSONArray();
-                    for (int i = 0; i < got.size(); i++) arr.put(got.get(i));
-                    prefs().edit().putString("models_cache", arr.toString()).apply();
-                }
+                com.dsh.android.kernel.ModelCache.put(MainActivity.this, base, got);
                 runOnUiThread(new Runnable() {
                     public void run() { refillModelPopup(); }
                 });
@@ -1655,7 +1630,7 @@ public final class MainActivity extends Activity {
     private void fetchModelsFor(final int idx) {
         String base = new com.dsh.android.kernel.SessionStore(this)
                 .profiles().items().get(idx).baseUrl;
-        modelsByBase.remove(base);
+        com.dsh.android.kernel.ModelCache.clear(this, base);
         modelsErrorByBase.remove(base == null ? "" : base);
         prefetchModels(idx);
         refillModelPopup();
@@ -1695,9 +1670,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (fg != null && !fg.isEmpty()) {
-                            org.json.JSONArray arr = new org.json.JSONArray();
-                            for (int i = 0; i < fg.size(); i++) arr.put(fg.get(i));
-                            prefs().edit().putString("models_cache", arr.toString()).apply();
+                            com.dsh.android.kernel.ModelCache.put(MainActivity.this, base, fg);
                             // 当前模型不在列表里就落到第一个
                             if (!fg.contains(currentModel())) {
                                 prefs().edit().putString(C.KEY_MODEL, fg.get(0)).apply();
