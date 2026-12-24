@@ -73,8 +73,8 @@ def build_dshandroid_app():
     a.label = 'DShAndroid'
     a.icon_attr = ('icon', 0x7F010000)
     a.round_icon_attr = ('roundIcon', 0x7F010000)
-    a.version_code = 151
-    a.version_name = '1.7-beta12'
+    a.version_code = 152
+    a.version_name = '1.7-beta13'
     a.min_sdk = 23
     a.target_sdk = 29
     a.compile_sdk = 34
@@ -103,6 +103,8 @@ def build_dshandroid_app():
         # 备份已由 allowBackup=false 覆盖，明文策略由 usesCleartextTraffic 控制。
         # 插件市场要解析约 3MB 的索引 JSON，给大一点的堆更稳
         ('largeHeap', TYPE_BOOL, True),
+        # 应用级主题也指向同一个样式：有些 ROM 的启动页读的是 application 主题
+        ('theme', TYPE_REF, 0x7F030000),
     ]
     # 主界面
     a.components.append(ComponentDef(
