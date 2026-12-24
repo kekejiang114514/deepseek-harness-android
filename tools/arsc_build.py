@@ -151,8 +151,8 @@ def build_arsc_multi(package_name, resources, pkg_id=0x7F):
         for n, p in groups[t]:
             if n not in keys:
                 keys.append(n)
-            paths.append(p)
-            ents.append((keys.index(n), len(paths) - 1))
+            paths.append(p if isinstance(p, str) else '')
+            ents.append((keys.index(n), len(paths) - 1, p))
         types.append((t, ents))
 
     global_pool = build_string_pool(paths, utf8=True)
@@ -169,10 +169,19 @@ def build_arsc_multi(package_name, resources, pkg_id=0x7F):
 
         entry_data = bytearray()
         offsets = []
-        for key_idx, global_idx in ents:
+        for key_idx, global_idx, payload in ents:
             offsets.append(len(entry_data))
-            entry_data += struct.pack('<HHI', 8, 0, key_idx)
-            entry_data += struct.pack('<HBBI', 8, 0, 0x03, global_idx)
+            if isinstance(payload, tuple) and len(payload) == 3 and payload[0] == 'bag':
+                # 样式等复杂条目：ResTable_map_entry（parent + 若干 attr = value）
+                parent, items = payload[1], payload[2]
+                entry_data += struct.pack('<HHI', 16, 0x0001, key_idx)
+                entry_data += struct.pack('<II', parent, len(items))
+                for attr_id, dtype, data in items:
+                    entry_data += struct.pack('<I', attr_id)
+                    entry_data += struct.pack('<HBBI', 8, 0, dtype, data & 0xFFFFFFFF)
+            else:
+                entry_data += struct.pack('<HHI', 8, 0, key_idx)
+                entry_data += struct.pack('<HBBI', 8, 0, 0x03, global_idx)
 
         entries_start = TYPE_HEADER_SIZE + 4 * count
         type_size = entries_start + len(entry_data)
@@ -236,7 +245,11 @@ def main():
     for r in app.resources:
         if r is icon:
             continue
-        res.append((r.type_name, r.res_name, r.file_path))
+        bag = r.items if getattr(r, 'items', None) else None
+        if bag:
+            res.append((r.type_name, r.res_name, ('bag', getattr(r, 'parent', 0), bag)))
+        else:
+            res.append((r.type_name, r.res_name, r.file_path))
     data = build_arsc_multi(app.package, res)
     with open(out, 'wb') as f:
         f.write(data)
