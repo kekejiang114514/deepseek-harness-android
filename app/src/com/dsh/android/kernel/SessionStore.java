@@ -404,6 +404,11 @@ public final class SessionStore {
                 com.dsh.android.kernel.C.DEFAULT_BASE_URL);
     }
 
+    // 进程内缓存：同一份已落盘的 profiles JSON 只解密一次（KeyStore 解密在部分机型上很慢，
+    // 启动路径里 activeBase()/activeKey()/ModelCache 会反复调用 profiles()）。
+    private static Profiles cacheProfiles;
+    private static String cacheRaw;
+
     public Profiles profiles() {
         String raw = settings.getString("profiles", "");
         if (raw == null || raw.trim().length() == 0) {
@@ -415,6 +420,7 @@ public final class SessionStore {
                 raw = old;
             }
         }
+        if (cacheProfiles != null && raw != null && raw.equals(cacheRaw)) return cacheProfiles;
         Profiles p = Profiles.fromJson(raw);
         // 档案里的密钥同样是密文，读出来先解密
         for (int i = 0; i < p.items().size(); i++) {
@@ -435,8 +441,11 @@ public final class SessionStore {
                         settings.getString(com.dsh.android.kernel.C.KEY_REASONING, "medium"),
                         com.dsh.android.kernel.C.DEFAULT_BASE_URL);
                 saveProfiles(p);
+                return p;
             }
         }
+        cacheProfiles = p;
+        cacheRaw = settings.getString("profiles", "");
         return p;
     }
 
@@ -452,7 +461,10 @@ public final class SessionStore {
             Profiles.Profile pf = out.items().get(i);
             pf.apiKey = SecureStore.seal(pf.apiKey);
         }
-        e.putString("profiles", out.toJson().toString());
+        String rawOut = out.toJson().toString();
+        e.putString("profiles", rawOut);
+        cacheProfiles = p;
+        cacheRaw = rawOut;
         if (cur != null) {
             e.putString(com.dsh.android.kernel.C.KEY_BASE_URL, cur.baseUrl);
             com.dsh.android.kernel.SecureStore.putKey(e, cur.apiKey);

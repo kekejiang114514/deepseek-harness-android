@@ -166,11 +166,14 @@ public final class MainActivity extends Activity {
             public void run() {
                 if (isFinishing() || bootDone) return;
                 installCrashGuard();
+                long t0 = System.currentTimeMillis();
                 try {
                     boot();
                     bootDone = true;
                     fadeInContent();
                     resumeWork();
+                    com.dsh.android.kernel.AppLog.i(MainActivity.this, "启动",
+                            "初始化用时 " + (System.currentTimeMillis() - t0) + " ms");
                 } catch (Throwable t) {
                     showFatal(t);
                 }

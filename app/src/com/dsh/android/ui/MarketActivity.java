@@ -32,8 +32,10 @@ import java.util.List;
  */
 public final class MarketActivity extends Activity {
 
-    /** 缓存：进过一次就不再重复拉 3MB 索引。 */
+    /** 缓存：进过一次就不再重复拉 3MB 索引（已算过 hay / installed）。 */
     private static List<MarketClient.Item> CACHE;
+    /** 磁盘缓存文件名：精简后的索引，下次打开直接读它。 */
+    private static final String CACHE_FILE = "market_index.json";
 
     /** 每页条数。一次性渲染几百条会卡主线程，所以分页。 */
     private static final int PAGE_SIZE = 20;
@@ -75,7 +77,58 @@ public final class MarketActivity extends Activity {
         if (CACHE != null) {
             adopt(CACHE);
         } else {
-            load();
+            loadFromDisk();
+        }
+    }
+
+    /** 先读磁盘缓存（快），没有再联网拉索引。 */
+    private void loadFromDisk() {
+        status.setText("正在读取本地缓存…");
+        new Thread(new Runnable() {
+            public void run() {
+                List<MarketClient.Item> list = null;
+                try {
+                    java.io.File f = new java.io.File(getFilesDir(), CACHE_FILE);
+                    if (f.exists() && f.length() > 0) {
+                        java.io.InputStream in = new java.io.FileInputStream(f);
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                        in.close();
+                        list = MarketClient.fromCompact(new String(bo.toByteArray(), "UTF-8"));
+                    }
+                } catch (Throwable ignored) {}
+                if (list != null && !list.isEmpty()) {
+                    final List<MarketClient.Item> fl = list;
+                    prepare(fl);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            CACHE = fl;
+                            adopt(fl);
+                            status.setText("已读取本地缓存 · 点右上角「刷新」重新拉取索引");
+                            status.setOnClickListener(new View.OnClickListener() {
+                                public void onClick(View v) { load(); }
+                            });
+                        }
+                    });
+                } else {
+                    runOnUiThread(new Runnable() {
+                        public void run() { load(); }
+                    });
+                }
+            }
+        }, "market-disk").start();
+    }
+
+    /** 后台线程里把「是否已安装」和搜索串算好，主线程只负责建列表。 */
+    private void prepare(List<MarketClient.Item> list) {
+        Installer inst = installer();
+        for (int i = 0; i < list.size(); i++) {
+            MarketClient.Item it = list.get(i);
+            it.installed = inst != null && inst.isInstalled(it.npm);
+            it.hay = (it.npm + " " + it.title + " " + it.description() + " " + it.category)
+                    .toLowerCase();
         }
     }
 
@@ -148,7 +201,20 @@ public final class MarketActivity extends Activity {
         title.setTextSize(17);
         title.setTypeface(null, Typeface.BOLD);
         title.setTextColor(Theme.text());
-        bar.addView(title);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView refresh = new TextView(this);
+        refresh.setText("刷新");
+        refresh.setTextSize(13);
+        refresh.setTextColor(Theme.link());
+        refresh.setPadding(dp(10), dp(8), dp(6), dp(8));
+        refresh.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                page = 0;
+                load();
+            }
+        });
+        bar.addView(refresh);
         return bar;
     }
 
@@ -158,14 +224,26 @@ public final class MarketActivity extends Activity {
         if (loading) return;
         loading = true;
         status.setText("正在读取插件索引（约 3MB）…");
+        status.setOnClickListener(null);
         new Thread(new Runnable() {
             public void run() {
                 List<MarketClient.Item> list = null;
                 String err = null;
                 try {
                     list = MarketClient.fetch();
+                    prepare(list);
                 } catch (Throwable t) {
                     err = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                }
+                if (list != null) {
+                    // 存一份精简缓存到磁盘
+                    try {
+                        String compact = MarketClient.toCompact(list);
+                        java.io.File f = new java.io.File(getFilesDir(), CACHE_FILE);
+                        java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+                        fo.write(compact.getBytes("UTF-8"));
+                        fo.close();
+                    } catch (Throwable ignored) {}
                 }
                 final List<MarketClient.Item> fl = list;
                 final String fe = err;
@@ -191,14 +269,12 @@ public final class MarketActivity extends Activity {
     private void adopt(List<MarketClient.Item> list) {
         all.clear();
         hiddenCount = 0;
-        Installer inst = installer();
         for (int i = 0; i < list.size(); i++) {
             MarketClient.Item it = list.get(i);
             if ("ui".equals(it.category) || "theme".equals(it.category)) {
                 hiddenCount++;
                 continue;
             }
-            it.installed = inst != null && inst.isInstalled(it.npm);
             all.add(it);
         }
         render("");
@@ -217,8 +293,9 @@ public final class MarketActivity extends Activity {
         for (int i = 0; i < all.size(); i++) {
             MarketClient.Item it = all.get(i);
             if (key.length() > 0) {
-                String hay = (it.npm + " " + it.title + " " + it.description() + " " + it.category)
-                        .toLowerCase();
+                String hay = it.hay != null ? it.hay
+                        : (it.npm + " " + it.title + " " + it.description() + " " + it.category)
+                            .toLowerCase();
                 if (hay.indexOf(key) < 0) continue;
             }
             shown.add(it);

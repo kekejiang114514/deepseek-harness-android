@@ -36,6 +36,8 @@ public final class MarketClient {
         public String version = "";
         public String homepage = "";
         public boolean installed;
+        /** 搜索用的小写拼接串（在后台线程一次算好，搜索时不再反复拼接）。 */
+        public String hay = "";
 
         public String description() {
             return descZh != null && descZh.length() > 0 ? descZh : descEn;
@@ -46,6 +48,57 @@ public final class MarketClient {
     public static List<Item> fetch() throws Exception {
         String raw = download(INDEX_URL);
         return parse(raw);
+    }
+
+    // ------------------------------------------------------------ 本地缓存（精简格式）
+
+    /** 把列表压成紧凑的 JSON 存盘，下次打开市场不用重新拉 3MB 索引。 */
+    public static String toCompact(List<Item> list) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (int i = 0; i < list.size(); i++) {
+                Item it = list.get(i);
+                JSONArray a = new JSONArray();
+                a.put(it.npm);
+                a.put(it.title);
+                a.put(it.descZh);
+                a.put(it.descEn);
+                a.put(it.category);
+                a.put(it.version);
+                a.put(it.homepage);
+                arr.put(a);
+            }
+            JSONObject root = new JSONObject();
+            root.put("v", 1);
+            root.put("ts", System.currentTimeMillis());
+            root.put("items", arr);
+            return root.toString();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    public static List<Item> fromCompact(String json) {
+        List<Item> out = new ArrayList<Item>();
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONArray arr = root.optJSONArray("items");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONArray a = arr.optJSONArray(i);
+                if (a == null || a.length() < 2) continue;
+                Item it = new Item();
+                it.npm = a.optString(0, "");
+                it.title = a.optString(1, it.npm);
+                it.descZh = a.optString(2, "");
+                it.descEn = a.optString(3, "");
+                it.category = a.optString(4, "");
+                it.version = a.optString(5, "");
+                it.homepage = a.optString(6, "");
+                out.add(it);
+            }
+        } catch (Throwable ignored) {}
+        return out;
     }
 
     public static List<Item> parse(String raw) throws Exception {
