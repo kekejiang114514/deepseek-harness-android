@@ -113,6 +113,15 @@ public final class MainActivity extends Activity {
         FontScale.apply(this);
         Theme.init(this);
         com.dsh.android.kernel.AppLog.i(this, "启动", "版本 " + C.VERSION);
+        // 顺手把日志发一份到「下载」目录，万一卡死/打不开也能用文件管理拿到
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    Thread.sleep(800);
+                    com.dsh.android.kernel.AppLog.publishToDownloads(MainActivity.this);
+                } catch (Throwable ignored) {}
+            }
+        }, "log-publish").start();
 
         // 主题自检：确认系统有没有按清单里的 android:theme 应用我们的样式
         try {
