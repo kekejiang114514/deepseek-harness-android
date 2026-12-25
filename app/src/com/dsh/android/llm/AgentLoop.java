@@ -296,6 +296,20 @@ public final class AgentLoop {
     private void stopWithPartial(JSONArray history, String content, String reasoning, Sink sink) {
         boolean hasText = (content != null && content.length() > 0)
                 || (reasoning != null && reasoning.length() > 0);
+        if (!hasText && paused && history.length() > 0) {
+            // 没有正文也没有思考（比如刚调完工具就被暂停）：给最近的 assistant 打上 interrupted，
+            // 界面重绘 / 重启后才会显示「继续思考」胶囊
+            for (int i = history.length() - 1; i >= 0; i--) {
+                JSONObject m = history.optJSONObject(i);
+                if (m == null) continue;
+                String role = m.optString("role", "");
+                if ("user".equals(role)) break;
+                if ("assistant".equals(role)) {
+                    try { m.put("interrupted", true); } catch (Exception ignored) {}
+                    break;
+                }
+            }
+        }
         if (hasText) {
             try {
                 JSONObject a = new JSONObject();

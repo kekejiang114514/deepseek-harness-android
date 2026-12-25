@@ -2495,7 +2495,10 @@ public final class MainActivity extends Activity {
                 addUserBubble(content);
                 shown++;
             } else if ("assistant".equals(role)
-                    && (content.length() > 0 || o.optString("reasoning", "").length() > 0)) {
+                    && (content.length() > 0 || o.optString("reasoning", "").length() > 0
+                        || (o.optJSONArray("tool_calls") != null
+                            && o.optJSONArray("tool_calls").length() > 0)
+                        || o.optBoolean("interrupted", false))) {
                 // 存过思考过程就补一个思考块，默认折叠
                 String think = o.optString("reasoning", "");
                 if (think.length() > 0) {
@@ -2509,6 +2512,7 @@ public final class MainActivity extends Activity {
                     messages.addView(tb);
                 }
                 addServerCallsReplay(o);
+                replayToolCalls(o, hist, i);
                 if (content.length() > 0) addAssistantBubble(content);
                 if (o.optBoolean("interrupted", false)) {
                     addIconNotice(IconView.PAUSE, "这段回答被暂停过 · 点下方「继续思考」接着写");
@@ -3298,6 +3302,38 @@ public final class MainActivity extends Activity {
                 parts[0] + (ok ? " ✓ " : " ✗ ") + parts[1] + " → " + oneLine(parts[2], 300));
     }
 
+    /** 历史回放：把存下来的本地工具调用（tool_calls + 对应 tool 结果）画成胶囊。 */
+    private void replayToolCalls(org.json.JSONObject o, JSONArray hist, int idx) {
+        org.json.JSONArray tcs = o.optJSONArray("tool_calls");
+        if (tcs == null) return;
+        for (int c = 0; c < tcs.length(); c++) {
+            org.json.JSONObject tc = tcs.optJSONObject(c);
+            if (tc == null) continue;
+            org.json.JSONObject fn = tc.optJSONObject("function");
+            String name = fn == null ? "" : fn.optString("name", "");
+            String args = fn == null ? "" : fn.optString("arguments", "");
+            if (name.length() == 0) continue;
+            String cid = tc.optString("id", "");
+            String result = null;
+            for (int k = idx + 1; k < hist.length(); k++) {
+                org.json.JSONObject t = hist.optJSONObject(k);
+                if (t == null || !"tool".equals(t.optString("role"))) continue;
+                if (cid.length() == 0 || cid.equals(t.optString("tool_call_id", ""))) {
+                    result = t.optString("content", "");
+                    break;
+                }
+            }
+            ToolPill pill = new ToolPill(this, friendlyTool(name), summaryOf(args));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(2), dp(4), dp(2), dp(4));
+            pill.setLayoutParams(lp);
+            messages.addView(pill);
+            boolean ok = result == null || !result.contains("\"ok\":false");
+            pill.finish(ok, result == null ? "（无结果）" : result);
+        }
+    }
+
     /** 历史回放：把存下来的 server_tool_calls 也画成胶囊。 */
     private void addServerCallsReplay(org.json.JSONObject msg) {
         org.json.JSONArray steps = msg.optJSONArray("server_tool_calls");
@@ -3447,6 +3483,7 @@ public final class MainActivity extends Activity {
 
     private static String friendlyTool(String name) {
         if (name == null) return "工具";
+        name = name.replace("__", ".");
         if (name.startsWith("a11y.")) {
             String a = name.substring(5);
             if (a.equals("dump")) return "读取屏幕";

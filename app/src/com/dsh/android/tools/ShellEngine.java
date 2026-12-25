@@ -32,6 +32,12 @@ public final class ShellEngine {
     private static final String ALPINE_ASSET = "alpine-rootfs.tar.gz";
     private static final String ALPINE_DIR = "alpine-rootfs";
     private static Boolean alpineOk;
+    /** 最近一次准备 Alpine 失败的原因（终端页横幅里显示，方便排查）。 */
+    private static String alpineError = "";
+
+    public static String alpineError() {
+        return alpineError == null ? "" : alpineError;
+    }
 
     public static File alpineRoot(Context ctx) {
         return new File(ctx.getFilesDir(), ALPINE_DIR);
@@ -69,12 +75,8 @@ public final class ShellEngine {
         if (alpineReady(ctx)) return true;
         try {
             if (prootPath(ctx) == null) {
-                com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：找不到 libproot.so");
-                return false;
-            }
-            String bb = busybox(ctx);
-            if (bb == null) {
-                com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：busybox 不可用，无法解压 rootfs");
+                alpineError = "找不到 libproot.so";
+                com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：" + alpineError);
                 return false;
             }
             File root = alpineRoot(ctx);
@@ -82,23 +84,18 @@ public final class ShellEngine {
             if (!new File(root, ".dsh-ready").exists()) {
                 if (root.exists()) deleteTree(root);
                 root.mkdirs();
-                File tmp = new File(ctx.getCacheDir(), "alpine-tmp");
-                if (!tmp.exists()) tmp.mkdirs();
-                File tar = new File(tmp, ALPINE_ASSET);
+                // 纯 Java 解 gzip+tar：不依赖外部 tar，也不用先落一份 tgz
+                boolean ok;
                 InputStream in = ctx.getAssets().open(ALPINE_ASSET);
-                java.io.FileOutputStream fo = new java.io.FileOutputStream(tar);
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
-                fo.close();
-                in.close();
-                Process p = new ProcessBuilder(bb, "tar", "-xzf", tar.getAbsolutePath(),
-                        "-C", root.getAbsolutePath()).redirectErrorStream(true).start();
-                drain(p.getInputStream());
-                int code = p.waitFor();
-                try { tar.delete(); } catch (Throwable ignored) {}
-                if (code != 0 || !new File(root, "bin/sh").exists()) {
-                    com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：解压 rootfs 失败，tar 退出码 " + code);
+                try {
+                    ok = untarGz(in, root);
+                } finally {
+                    try { in.close(); } catch (Throwable ignored) {}
+                }
+                if (!ok || !new File(root, "bin/sh").exists()) {
+                    alpineError = "解压 rootfs 失败";
+                    com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：" + alpineError
+                            + "（bin/sh " + (new File(root, "bin/sh").exists() ? "有" : "没有") + "）");
                     return false;
                 }
             }
@@ -131,9 +128,110 @@ public final class ShellEngine {
             } catch (Throwable ignored) {}
             new File(root, ".dsh-ready").createNewFile();
             alpineOk = true;
+            alpineError = "";
+            return true;
+        } catch (Throwable t) {
+            alpineError = "准备失败：" + t;
+            try { com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：" + alpineError); } catch (Throwable ignored) {}
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------ 纯 Java 解 gzip+tar
+
+    private static boolean readFully(InputStream in, byte[] buf, int len) throws Exception {
+        int off = 0;
+        while (off < len) {
+            int n = in.read(buf, off, len - off);
+            if (n < 0) return off == len;
+            off += n;
+        }
+        return true;
+    }
+
+    private static void skipFully(InputStream in, long len) throws Exception {
+        byte[] junk = new byte[4096];
+        while (len > 0) {
+            int n = in.read(junk, 0, (int) Math.min(junk.length, len));
+            if (n < 0) return;
+            len -= n;
+        }
+    }
+
+    private static String tarStr(byte[] h, int off, int len) {
+        int end = off;
+        while (end < off + len && h[end] != 0) end++;
+        try { return new String(h, off, end - off, "UTF-8"); } catch (Throwable t) { return ""; }
+    }
+
+    private static long tarLong(byte[] h, int off, int len) {
+        long v = 0;
+        int i = off, e = off + len;
+        while (i < e && (h[i] == ' ' || h[i] == 0)) i++;
+        while (i < e && h[i] >= '0' && h[i] <= '7') { v = v * 8 + (h[i] - '0'); i++; }
+        return v;
+    }
+
+    /** 把 gzip 压缩的 tar 解到 dest：支持目录 / 普通文件 / 软链（Alpine minirootfs 里只有这三种）。 */
+    private static boolean untarGz(InputStream raw, File dest) {
+        java.util.zip.GZIPInputStream gz = null;
+        try {
+            gz = new java.util.zip.GZIPInputStream(raw);
+            byte[] hdr = new byte[512];
+            while (readFully(gz, hdr, 512)) {
+                boolean zero = true;
+                for (int i = 0; i < 512; i++) { if (hdr[i] != 0) { zero = false; break; } }
+                if (zero) continue;      // tar 的结束块（全 0）
+                String name = tarStr(hdr, 0, 100);
+                String prefix = tarStr(hdr, 345, 155);
+                if (prefix.length() > 0) name = prefix + "/" + name;
+                long size = tarLong(hdr, 124, 12);
+                char type = (char) (hdr[156] & 0xFF);
+                int mode = (int) tarLong(hdr, 100, 8);
+                String link = tarStr(hdr, 157, 100);
+                if (name.startsWith("/")) name = name.substring(1);
+                if (name.length() > 0 && !name.contains("..")) {
+                    File f = new File(dest, name);
+                    if (type == '5' || name.endsWith("/")) {
+                        f.mkdirs();
+                    } else if (type == '2') {
+                        File parent = f.getParentFile();
+                        if (parent != null) parent.mkdirs();
+                        try {
+                            if (java.nio.file.Files.isSymbolicLink(f.toPath()) ||
+                                    f.exists()) {
+                                f.delete();
+                            }
+                            java.nio.file.Files.createSymbolicLink(f.toPath(),
+                                    java.nio.file.Paths.get(link));
+                        } catch (Throwable ignored) {}
+                    } else if (type == '0' || type == 0 || type == '7') {
+                        File parent = f.getParentFile();
+                        if (parent != null) parent.mkdirs();
+                        try {
+                            java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+                            long left = size;
+                            byte[] buf = new byte[65536];
+                            while (left > 0) {
+                                int n = gz.read(buf, 0, (int) Math.min(buf.length, left));
+                                if (n <= 0) break;
+                                fo.write(buf, 0, n);
+                                left -= n;
+                            }
+                            fo.close();
+                            if ((mode & 0111) != 0) {
+                                try { f.setExecutable(true, false); } catch (Throwable ignored) {}
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                }
+                if (size > 0) skipFully(gz, (512 - (size % 512)) % 512);
+            }
             return true;
         } catch (Throwable t) {
             return false;
+        } finally {
+            try { if (gz != null) gz.close(); } catch (Throwable ignored) {}
         }
     }
 

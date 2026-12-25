@@ -184,6 +184,8 @@ public final class TerminalActivity extends Activity {
                     : (bb ? "busybox 终端（ash）" : "系统 shell（无 busybox）"));
             print(alpine ? "已启动 Alpine 沙箱终端（proot）：有 apk / apk add 装包，/root 为工作目录。\n"
                     : (bb ? "已启动 busybox 终端：ash + wget/tar/unzip/awk/vi 等 applet，会话保持 cd 与变量。\n"
+                            + (ShellEngine.alpineError().length() > 0
+                                ? "（Alpine 沙箱不可用：" + ShellEngine.alpineError() + "）\n" : "")
                           : "已启动系统 shell（未找到 busybox）。\n"));
             Thread reader = new Thread(new Runnable() {
                 public void run() { readLoop(); }
