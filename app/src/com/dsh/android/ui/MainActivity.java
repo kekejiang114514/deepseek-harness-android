@@ -687,6 +687,18 @@ public final class MainActivity extends Activity {
         messages = new LinearLayout(this);
         messages.setOrientation(LinearLayout.VERTICAL);
         messages.setClipChildren(false);
+        // 内容高度变化（思考块收起、胶囊移除、状态条出现…）后重新贴底：
+        // 之前靠 fullScroll 的 post 时机太早，布局没完就滚，结果跳回上面去了
+        messages.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                if (pinnedToBottom && b != ob) {
+                    messageScroll.post(new Runnable() {
+                        public void run() { messageScroll.fullScroll(View.FOCUS_DOWN); }
+                    });
+                }
+            }
+        });
         messageScroll.addView(messages, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         col.addView(messageScroll, new LinearLayout.LayoutParams(
@@ -4718,6 +4730,9 @@ public final class MainActivity extends Activity {
         // 流式期间是直接往界面追加气泡的；收尾重绘一次，
         // 报错 / 空回复提示（role=notice）也会从历史里重新画出来
         try { renderHistory(); } catch (Throwable ignored) {}
+        if (pausedNow && continuePill == null && messages.getChildCount() > 0) {
+            addContinuePill();
+        }
         scrollBottom();
     }
 
@@ -4809,6 +4824,7 @@ public final class MainActivity extends Activity {
                         // ui.ask 的视觉就是那张选项卡片，不用再插一行工具日志
                         runToolCount++;
                         toolStartAt = System.currentTimeMillis();
+                        if (!"ui.ask".equals(name)) addToolPill(name, args);
                         curStep = ("ui.ask".equals(name)) ? null
                                 : ComputerSheet.begin(friendlyTool(name), summaryOf(args),
                                         name.startsWith("browser"));
@@ -4860,6 +4876,7 @@ public final class MainActivity extends Activity {
                         pausedNow = true;
                         closeTextSegment();
                         addIconNotice(IconView.PAUSE, "已暂停 · 点下方「继续思考」接着写");
+                        if (continuePill == null) addContinuePill();
                         scrollBottom();
                     }
                 });
