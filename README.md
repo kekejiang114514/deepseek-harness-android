@@ -2,6 +2,10 @@
 
 English | [中文](README.zh.md) | [日本語](README.ja.md)
 
+> **Renamed — DShAndroid is now Flint.** The project moved to the **Copfire Studio** organization: [`Copfire-Studio/Flint-agent`](https://github.com/Copfire-Studio/Flint-agent).
+> This old repository is kept for history only and no longer receives updates.
+> From 1.0 the application ID is `com.copfire.flint`, so Flint installs as a separate app next to the old one — export your data in the old app (设置 → 数据管理) and import it in Flint.
+
 An Agent client that makes DeepSeek (or any OpenAI-compatible endpoint) **actually do work on a phone**.
 
 Not another chat wrapper. What sets it apart: context compacts itself, many tools run concurrently, the phone itself can be driven through the accessibility service, a real terminal is built in, and third-party plugins can be installed.
