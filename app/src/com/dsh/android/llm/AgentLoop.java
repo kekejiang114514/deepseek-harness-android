@@ -245,8 +245,10 @@ public final class AgentLoop {
                         history.put(tr);
                     }
                     if (stallCount >= 6) {
-                        sink.onError("同一个工具连续 " + stallCount + " 次返回完全相同的结果，"
-                                + "判断为卡住了，已停下。可以换个说法让我重试。");
+                        String em = "同一个工具连续 " + stallCount + " 次返回完全相同的结果，"
+                                + "判断为卡住了，已停下。可以换个说法让我重试。";
+                        appendNotice(history, em);
+                        sink.onError(em);
                         return;
                     }
                     continue;
@@ -272,12 +274,33 @@ public final class AgentLoop {
                     if (r.serverToolCalls != null) a.put("server_tool_calls", r.serverToolCalls);
                     if (r.annotations != null) a.put("annotations", r.annotations);
                     history.put(a);
+                } else if (r.reasoning != null && r.reasoning.length() > 0) {
+                    // 只有思考、没有正文：也存下来，重绘后还能看到思考过程
+                    JSONObject a = new JSONObject();
+                    a.put("role", "assistant");
+                    a.put("content", "");
+                    a.put("reasoning", r.reasoning);
+                    history.put(a);
+                } else {
+                    appendNotice(history, "模型没有返回任何内容（可能是余额/额度用尽、被内容拦截，或接口异常）");
                 }
                 return;
             }
         } catch (Exception e) {
-            sink.onError("错误: " + e.getMessage());
+            String em = "错误: " + e.getMessage();
+            appendNotice(history, em);
+            sink.onError(em);
         }
+    }
+
+    /** 把界面上的提示（报错 / 空回复）写进历史：role=notice 不会发给模型，重开 app 也看得到。 */
+    private static void appendNotice(JSONArray history, String text) {
+        try {
+            JSONObject n = new JSONObject();
+            n.put("role", "notice");
+            n.put("content", text == null ? "" : text);
+            history.put(n);
+        } catch (Exception ignored) {}
     }
 
     /** 交给 LlmClient 的中断探针：读流的每一行前都会问一次。 */

@@ -2581,7 +2581,11 @@ public final class MainActivity extends Activity {
             int before = messages.getChildCount();
             String role = o.optString("role");
             String content = o.optString("content", "");
-            if ("user".equals(role)) {
+            if ("notice".equals(role)) {
+                // 历史里的报错 / 提示（role=notice，不会发给模型）
+                addNoticeCapsule(content);
+                shown++;
+            } else if ("user".equals(role)) {
                 // hidden 是给模型的提示（比如「接着写」），不占界面位置
                 if (o.optBoolean("hidden", false)) continue;
                 addUserBubble(content);
@@ -2656,6 +2660,45 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(6), dp(2), dp(6), dp(12));
         messages.addView(continuePill, lp);
+    }
+
+    /** 历史里的报错 / 提示胶囊（role=notice）：重开 app 也还在，点一下复制。 */
+    private void addNoticeCapsule(final String text) {
+        if (text == null || text.length() == 0) return;
+        String one = text.replace("\n", " ").replace("\r", " ").trim();
+        if (one.length() > 70) one = one.substring(0, 70) + "…";
+        TextView tv = new TextView(this);
+        tv.setText("\u26A0 " + one + "\n点击复制");
+        tv.setTextSize(13);
+        tv.setTextColor(Theme.danger());
+        tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+        tv.setBackground(Theme.round(Theme.surface2(), 18f, this));
+        tv.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("dshandroid-notice", text));
+                    Snack.show(MainActivity.this, "已复制提示信息");
+                } catch (Throwable ignored) {}
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(6), dp(2), dp(6), dp(12));
+        messages.addView(tv, lp);
+    }
+
+    /** 报错落进历史并保存，重启后仍然显示。 */
+    private void saveNotice(String sessId, JSONArray all, JSONArray hist, int pathFrom,
+                            String startLeaf, String text) {
+        try {
+            JSONObject n = new JSONObject();
+            n.put("role", "notice");
+            n.put("content", text == null ? "" : text);
+            hist.put(n);
+            commitPath(sessId, all, hist, pathFrom, startLeaf);
+        } catch (Throwable ignored) {}
     }
 
     /** 报错胶囊：把接口返回的原因显示出来，点一下复制全文。 */
@@ -2946,6 +2989,7 @@ public final class MainActivity extends Activity {
                     loop.run(hist, null, sink(), false, true);
                     commitPath(sessId, all, hist, pathFrom, startLeaf);
                 } catch (final Throwable t) {
+                    saveNotice(sessId, all, hist, pathFrom, startLeaf, "请求失败：" + t.getMessage());
                     runOnUiThread(new Runnable() {
                         public void run() {
                             addErrorCapsule("请求失败：" + t.getMessage());
@@ -3863,6 +3907,7 @@ public final class MainActivity extends Activity {
                     loop.run(hist, CONTINUE_NOTE, sink(), true);
                     commitPath(sessId, allHist, hist, pathFrom, startLeaf);
                 } catch (final Throwable t) {
+                    saveNotice(sessId, allHist, hist, pathFrom, startLeaf, "请求失败：" + t.getMessage());
                     runOnUiThread(new Runnable() {
                         public void run() {
                             addErrorCapsule("请求失败：" + t.getMessage());
@@ -3990,6 +4035,7 @@ public final class MainActivity extends Activity {
                     commitPath(sessId, allHist, hist, pathFrom, startLeaf);
                 } catch (final Throwable t) {
                     com.dsh.android.kernel.AppLog.i(MainActivity.this, "错误", "请求失败：" + t);
+                    saveNotice(sessId, allHist, hist, pathFrom, startLeaf, "请求失败：" + t.getMessage());
                     runOnUiThread(new Runnable() {
                         public void run() {
                             addErrorCapsule("请求失败：" + t.getMessage());
@@ -4645,6 +4691,7 @@ public final class MainActivity extends Activity {
                     loop.run(hist, text, sink());
                     commitPath(sessId, allHist, hist, pathFrom, startLeaf);
                 } catch (final Throwable t) {
+                    saveNotice(sessId, allHist, hist, pathFrom, startLeaf, "请求失败：" + t.getMessage());
                     runOnUiThread(new Runnable() {
                         public void run() {
                             addErrorCapsule("请求失败：" + t.getMessage());
@@ -4668,15 +4715,9 @@ public final class MainActivity extends Activity {
         refreshSendMode();
         closeTextSegment();
         stopTaskBar();
-        // 流式期间是直接往界面追加气泡的，没有操作行。
-        // 收尾重绘一次，这条新回答下面才会出现分支/复制/重新生成。
+        // 流式期间是直接往界面追加气泡的；收尾重绘一次，
+        // 报错 / 空回复提示（role=notice）也会从历史里重新画出来
         try { renderHistory(); } catch (Throwable ignored) {}
-        // renderHistory 会清空消息区：报错胶囊 / 空回复提示要补回来
-        if (errorShown && lastErrorText.length() > 0) {
-            addErrorCapsule(lastErrorText);
-        } else if (runTextChars == 0 && runToolCount == 0) {
-            addErrorCapsule("模型没有返回任何内容（可能是余额/额度用尽、被内容拦截，或接口异常）");
-        }
         scrollBottom();
     }
 
