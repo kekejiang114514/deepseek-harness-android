@@ -46,7 +46,7 @@ Agent 循环**不设轮数上限**：只要模型还在请求工具就继续跑�
 | `ui.ask` | 向用户提选择题，选项卡片直接渲染在聊天流里 |
 | `a11y.*` | 读屏幕节点树、点击、滑动、输入、等文字出现（需无障碍权限） |
 | `app.open` / `notify` | 打开应用、发通知 |
-| `shell.run` | 在内置 busybox 终端里执行命令 |
+| `shell.run` | 在内置 Alpine 沙箱终端里执行命令 |
 | `memory.read` / `memory.update` | 跨对话保留的长期记忆 |
 | `vault.list` / `vault.fill` | 凭据（不进聊天记录） |
 | `browser.*` | 读取 / 操作 AI 正在访问的内置浏览器页面 |
@@ -54,7 +54,7 @@ Agent 循环**不设轮数上限**：只要模型还在请求工具就继续跑�
 
 ### 内置终端
 
-应用内带一个真正的 shell，后端是随包附带的静态 **busybox**（378 个 applet：ash、awk、sed、grep、vi、tar、unzip、wget、nc 等）。它是持久会话 —— `cd`、`export` 的变量在命令之间保留；支持 ↑/↓ 历史、清屏、重置。模型的 `shell.run` 用的是同一个环境。没有 root，也没有 apt/pip。
+应用内带一个真正的 Linux shell：**Alpine Linux + PRoot 沙箱**，和 Minis 同一套思路。安装包里带 PRoot（`libproot.so` 与 loader，arm64）和 Alpine minirootfs；首次启动会把 rootfs 解压到应用私有目录，PRoot 把 `/dev`、`/proc`、`/sys` 绑进去再起 `/bin/sh`。沙箱里有 `apk`（`apk add python3 git nodejs …`）、bash、coreutils 等 Alpine 用户态，工作目录 `/root`。会话持久 —— `cd`、`export` 的变量在命令之间保留；支持 ↑/↓ 历史、清屏、重置。模型的 `shell.run` 用的是同一个沙箱。rootfs 还没解压好（或没有 PRoot）时退回随包的静态 busybox（378 个 applet）。没有真正的 root：沙箱只是把 uid 伪装成 0，权限仍受 Android 给应用的限制。
 
 ### 上下文自动压缩
 
@@ -239,7 +239,7 @@ STORE_PASS_FILE=/path/to/pass.txt \
 sh build.sh
 ```
 
-随包的 busybox（`app/libs/arm64-v8a/libbusybox.so`，仅 arm64）作为 native 库打进安装包，由系统解包到 lib 目录；清单里设置了 `extractNativeLibs=true`。
+几样随包文件作为 native 库打进安装包，由系统解包到 lib 目录（清单里设置了 `extractNativeLibs=true`）：`libbusybox.so`（兜底用的 shell）、`libproot.so` 与 `libproot-loader.so` / `libproot-loader32.so`，以及它依赖的 `libtalloc.so` / `libandroid-shmem.so`。Alpine minirootfs 放在 `app/assets/alpine-rootfs.tar.gz`，首次启动时解压到应用私有目录。
 
 ### 测试
 
@@ -262,10 +262,10 @@ app/src/com/dsh/android/
 ├── market/      插件市场索引（含磁盘缓存）与安装
 ├── plugins/     插件模型、扫描、内置 fs/web/a11y 工具、JS 运行时（含 Node 兼容层）
 ├── service/     前台服务（悬浮窗、自动任务、QQ 机器人）
-├── tools/       工具注册表、执行器、内置 busybox shell 引擎
+├── tools/       工具注册表、执行器、shell 引擎（Alpine/PRoot 沙箱，busybox 兜底）
 └── ui/          界面：聊天、设置、市场、终端、浏览器、自绘组件
-app/assets/      插件引导脚本
-app/libs/        随包的 busybox（arm64）
+app/assets/      Alpine minirootfs、插件引导脚本
+app/libs/        随包的 busybox 与 PRoot 库（arm64）
 tools/           手写构建链（AXML / ARSC / 打包）
 test/            纯 JVM 测试
 ```
@@ -276,7 +276,7 @@ test/            纯 JVM 测试
 
 - 界面类 DSH 插件无法运行（缺前端渲染体系）
 - `child_process`、`net`、`dgram`、`worker_threads` 等 Node 能力不可用
-- 终端没有 root，也没有 apt/pip（只有随包的 busybox applet）
+- 终端没有真正的 root，也不是 Play 商店那套包 —— 它是 Alpine PRoot 沙箱，包从 `apk` 来
 - 无障碍权限必须由用户在系统设置里手动开启一次
 - 目标 SDK 29，未适配 Android 12+ 的精确通知权限等新约束
 

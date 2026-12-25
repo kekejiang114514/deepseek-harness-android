@@ -164,6 +164,7 @@ public final class TerminalActivity extends Activity {
 
     private void startSession() {
         try {
+            boolean alpine = ShellEngine.useAlpine(this);
             boolean bb = ShellEngine.busybox(this) != null;
             ProcessBuilder pb = new ProcessBuilder(ShellEngine.shellCommand(this));
             ShellEngine.applyEnv(this, pb);
@@ -173,9 +174,11 @@ public final class TerminalActivity extends Activity {
             sessionAlive = true;
             running = false;
             pending.setLength(0);
-            status.setText(bb ? "busybox 终端（ash）" : "系统 shell（无 busybox）");
-            print(bb ? "已启动 busybox 终端：ash + wget/tar/unzip/awk/vi 等 applet，会话保持 cd 与变量。\n"
-                     : "已启动系统 shell（未找到 busybox）。\n");
+            status.setText(alpine ? "Alpine 沙箱（proot）"
+                    : (bb ? "busybox 终端（ash）" : "系统 shell（无 busybox）"));
+            print(alpine ? "已启动 Alpine 沙箱终端（proot）：有 apk / apk add 装包，/root 为工作目录。\n"
+                    : (bb ? "已启动 busybox 终端：ash + wget/tar/unzip/awk/vi 等 applet，会话保持 cd 与变量。\n"
+                          : "已启动系统 shell（未找到 busybox）。\n"));
             Thread reader = new Thread(new Runnable() {
                 public void run() { readLoop(); }
             }, "term-reader");

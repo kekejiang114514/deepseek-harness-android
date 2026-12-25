@@ -207,8 +207,8 @@ public final class ToolRuntime {
         } catch (Exception ignored) {}
 
         registry.put("shell.run", new ToolDef("shell.run",
-                "在终端里执行一条命令并返回输出。终端使用 busybox（ash + wget/tar/unzip/awk/sed/grep/vi 等），"
-                        + "以本应用身份运行，没有 root 就做不了需要 root 的事。",
+                "在终端里执行一条命令并返回输出。终端是 Alpine Linux 沙箱（proot），带 apk 包管理器，"
+                        + "工作目录 /root；以本应用身份运行，没有 root 就做不了需要 root 的事。",
                 params, new ToolExecutor() {
             public String execute(JSONObject args) throws Exception {
                 String cmd = args.optString("command", "");

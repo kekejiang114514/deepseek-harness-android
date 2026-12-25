@@ -102,7 +102,13 @@ else
     z:res/xml/accessibility_service_config.xml="$OUT/res/xml/accessibility_service_config.xml" \
     z:assets/dsh_boot.js="$APP/assets/dsh_boot.js" \
     z:assets/deepseek_logo.png="$APP/assets/deepseek_logo.png" \
-    z:lib/arm64-v8a/libbusybox.so="$APP/libs/arm64-v8a/libbusybox.so"
+    z:assets/alpine-rootfs.tar.gz="$APP/assets/alpine-rootfs.tar.gz" \
+    z:lib/arm64-v8a/libbusybox.so="$APP/libs/arm64-v8a/libbusybox.so" \
+    z:lib/arm64-v8a/libproot.so="$APP/libs/arm64-v8a/libproot.so" \
+    z:lib/arm64-v8a/libproot-loader.so="$APP/libs/arm64-v8a/libproot-loader.so" \
+    z:lib/arm64-v8a/libproot-loader32.so="$APP/libs/arm64-v8a/libproot-loader32.so" \
+    z:lib/arm64-v8a/libtalloc.so="$APP/libs/arm64-v8a/libtalloc.so" \
+    z:lib/arm64-v8a/libandroid-shmem.so="$APP/libs/arm64-v8a/libandroid-shmem.so"
 fi
 
 if [ -n "$SKIP_SIGN" ]; then

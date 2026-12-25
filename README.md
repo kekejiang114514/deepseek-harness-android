@@ -46,7 +46,7 @@ Within one step, read-only tools (file reads, web fetches, screen dumps) run con
 | `ui.ask` | Ask the user a multiple-choice question, rendered inline in the chat |
 | `a11y.*` | Read the node tree, tap, swipe, type, wait for text (requires accessibility) |
 | `app.open` / `notify` | Launch an app, post a notification |
-| `shell.run` | Run a command in the built-in busybox terminal |
+| `shell.run` | Run a command in the built-in Alpine sandbox terminal |
 | `memory.read` / `memory.update` | Long-term memory the model keeps across conversations |
 | `vault.list` / `vault.fill` | Credentials that never enter the chat history |
 | `browser.*` | Read / drive the in-app browser page the AI is looking at |
@@ -54,7 +54,7 @@ Within one step, read-only tools (file reads, web fetches, screen dumps) run con
 
 ### Built-in terminal
 
-A real shell runs inside the app, backed by a bundled static **busybox** (378 applets: ash, awk, sed, grep, vi, tar, unzip, wget, nc, …). It is a persistent session — `cd` and exported variables survive between commands; ↑/↓ history, clear and reset buttons. The model's `shell.run` uses the same environment. No root and no apt/pip.
+A real Linux shell runs inside the app: **Alpine Linux in a PRoot sandbox**, the same approach as Minis. The APK ships PRoot (`libproot.so` + loaders, arm64) and an Alpine minirootfs; on first start the rootfs is unpacked into the app's private directory and PRoot binds `/dev`, `/proc` and `/sys` around it. Inside you get `apk` (Alpine's package manager — `apk add python3 git nodejs …`), bash, coreutils and the usual Alpine userland with `/root` as the working directory. The session is persistent — `cd` and exported variables survive between commands; ↑/↓ history, clear and reset buttons. The model's `shell.run` uses the same sandbox. While the rootfs is being unpacked (or if PRoot is unavailable) it falls back to the bundled static busybox (378 applets). No real root: the sandbox only fakes uid 0, Android still confines it to the app's own permissions.
 
 ### Automatic context compaction
 
@@ -239,7 +239,7 @@ STORE_PASS_FILE=/path/to/pass.txt \
 sh build.sh
 ```
 
-The bundled busybox (`app/libs/arm64-v8a/libbusybox.so`, arm64 only) is packed as a native library and unpacked by the system; the manifest sets `extractNativeLibs=true`.
+Several bundled files are packed as native libraries and unpacked by the system (the manifest sets `extractNativeLibs=true`): `libbusybox.so` (fallback shell), `libproot.so` + `libproot-loader.so` / `libproot-loader32.so`, plus the `libtalloc.so` / `libandroid-shmem.so` it needs. The Alpine minirootfs is in `app/assets/alpine-rootfs.tar.gz` and is extracted to the app's files directory on first start.
 
 ### Tests
 
@@ -262,10 +262,10 @@ app/src/com/dsh/android/
 ├── market/      Plugin market index (with disk cache) and installer
 ├── plugins/     Plugin model, discovery, built-in fs/web/a11y tools, JS runtime (with Node compatibility layer)
 ├── service/     Foreground services (floating bubble, auto task, QQ bot)
-├── tools/       Tool registry, executors, built-in busybox shell engine
+├── tools/       Tool registry, executors, shell engine (Alpine/PRoot sandbox with busybox fallback)
 └── ui/          UI: chat, settings, market, terminal, browser, hand-drawn components
-app/assets/      Plugin bootstrap script
-app/libs/        Bundled busybox (arm64)
+app/assets/      Alpine minirootfs, plugin bootstrap script
+app/libs/        Bundled busybox + PRoot libraries (arm64)
 tools/           Hand-written build chain (AXML / ARSC / packaging)
 test/            Pure-JVM tests
 ```
@@ -276,7 +276,7 @@ test/            Pure-JVM tests
 
 - UI-type DSH plugins cannot run (no frontend rendering layer)
 - Node-only capabilities such as `child_process`, `net`, `dgram`, `worker_threads` are unavailable
-- The terminal has no root and no apt/pip (only the bundled busybox applets)
+- The terminal has no real root and no Play Store packages — it is an Alpine PRoot sandbox, packages come from `apk`
 - Accessibility must be enabled once by the user in system settings
 - Targets SDK 29; newer Android policy changes (e.g. exact notification permission) are not handled
 

@@ -46,7 +46,7 @@ Agent ループに**ステップ数上限はありません**：モデルがツ�
 | `ui.ask` | ユーザーに選択肢を出す。カードはチャット内に表示 |
 | `a11y.*` | 画面のノードツリー読み取り、タップ、スワイプ、入力、テキスト待機（ユーザー補助が必要） |
 | `app.open` / `notify` | アプリを開く、通知を出す |
-| `shell.run` | 内蔵 busybox ターミナルでコマンドを実行 |
+| `shell.run` | 内蔵 Alpine サンドボックスのターミナルでコマンドを実行 |
 | `memory.read` / `memory.update` | 会話をまたいで保持する長期記憶 |
 | `vault.list` / `vault.fill` | チャット履歴に出ない資格情報 |
 | `browser.*` | AI が見ている内蔵ブラウザのページを読む / 操作する |
@@ -54,7 +54,7 @@ Agent ループに**ステップ数上限はありません**：モデルがツ�
 
 ### 内蔵ターミナル
 
-アプリ内に本物のシェルがあります。バックエンドは同梱の静的 **busybox**（378 の applet：ash、awk、sed、grep、vi、tar、unzip、wget、nc など）。永続セッションなので `cd` や `export` した変数がコマンド間で保持されます。↑/↓ 履歴、クリア、リセットあり。モデルの `shell.run` も同じ環境を使います。root なし、apt/pip もなし。
+アプリ内に本物の Linux シェルがあります：**Alpine Linux + PRoot サンドボックス**で、Minis と同じ仕組みです。APK に PRoot（`libproot.so` とローダー、arm64）と Alpine minirootfs を同梱し、初回起動時に rootfs をアプリのプライベートディレクトリへ展開、PRoot が `/dev`・`/proc`・`/sys` をバインドして `/bin/sh` を起動します。中には `apk`（`apk add python3 git nodejs …` 可）、bash、coreutils などの Alpine のユーザーランドがあり、作業ディレクトリは `/root` です。セッションは永続 —— `cd` や `export` した変数がコマンド間で保持され、↑/↓ 履歴、クリア、リセットもあります。モデルの `shell.run` も同じサンドボックスを使います。rootfs の展開前（または PRoot が使えない環境）は同梱の静的 busybox（378 の applet）にフォールバックします。本物の root はありません：サンドボックスは uid 0 を装うだけで、Android によるアプリの権限制限はそのままです。
 
 ### コンテキストの自動圧縮
 
@@ -239,7 +239,7 @@ STORE_PASS_FILE=/path/to/pass.txt \
 sh build.sh
 ```
 
-同梱の busybox（`app/libs/arm64-v8a/libbusybox.so`、arm64 のみ）はネイティブライブラリとしてパッケージに入り、システムが lib ディレクトリへ展開します。マニフェストで `extractNativeLibs=true` を指定しています。
+複数の同梱ファイルがネイティブライブラリとしてパッケージに入り、システムが lib ディレクトリへ展開します（マニフェストで `extractNativeLibs=true`）：`libbusybox.so`（フォールバックのシェル）、`libproot.so` と `libproot-loader.so` / `libproot-loader32.so`、およびそれらが依存する `libtalloc.so` / `libandroid-shmem.so`。Alpine minirootfs は `app/assets/alpine-rootfs.tar.gz` にあり、初回起動時にアプリの files ディレクトリへ展開されます。
 
 ### テスト
 
@@ -262,10 +262,10 @@ app/src/com/dsh/android/
 ├── market/      プラグインマーケット索引（ディスクキャッシュ付き）とインストーラ
 ├── plugins/     プラグインモデル、探索、内蔵 fs/web/a11y ツール、JS ランタイム（Node 互換レイヤー付き）
 ├── service/     フォアグラウンドサービス（フローティングカプセル、自動タスク、QQ ボット）
-├── tools/       ツールレジストリ、実行器、内蔵 busybox シェルエンジン
+├── tools/       ツールレジストリ、実行器、シェルエンジン（Alpine/PRoot サンドボックス、busybox フォールバック）
 └── ui/          UI：チャット、設定、マーケット、ターミナル、ブラウザ、自作コンポーネント
-app/assets/      プラグインブートストラップスクリプト
-app/libs/        同梱 busybox（arm64）
+app/assets/      Alpine minirootfs、プラグインブートストラップスクリプト
+app/libs/        同梱 busybox と PRoot ライブラリ（arm64）
 tools/           自作ビルドチェーン（AXML / ARSC / パッケージング）
 test/            純 JVM テスト
 ```
@@ -276,7 +276,7 @@ test/            純 JVM テスト
 
 - UI 系 DSH プラグインは動作しない（フロントエンド描画層がない）
 - `child_process`、`net`、`dgram`、`worker_threads` などの Node 機能は使えない
-- ターミナルに root はなく、apt/pip もない（同梱 busybox の applet のみ）
+- ターミナルに本物の root はなく、Play ストアのパッケージも使えない —— Alpine の PRoot サンドボックスで、パッケージは `apk` から入れる
 - ユーザー補助権限はユーザーがシステム設定で 1 回手動で有効化する必要がある
 - ターゲット SDK は 29。Android 12+ の正確な通知権限などの新しい制約には未対応
 

@@ -164,6 +164,17 @@ public final class MainActivity extends Activity {
             ta.recycle();
         } catch (Throwable ignored) {}
 
+        // 后台准备 Alpine 沙箱（首次安装解压 rootfs），终端与 shell__run 都会用它
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    boolean ok = com.dsh.android.tools.ShellEngine.prepareAlpine(MainActivity.this);
+                    com.dsh.android.kernel.AppLog.i(MainActivity.this, "终端",
+                            ok ? "Alpine 沙箱就绪（proot）" : "Alpine 沙箱不可用，退回 busybox 终端");
+                } catch (Throwable ignored) {}
+            }
+        }, "alpine-prep").start();
+
         // 第一帧先画自己的启动画面（深色底 + 应用图标）。初始化慢，如果卡在 onCreate 里，
         // 这段时间显示的是系统的启动预览窗口（白底带应用名那一页）；先把启动画面画出来，
         // 那一页就被替换掉了。
@@ -3621,8 +3632,9 @@ public final class MainActivity extends Activity {
                         + "请告诉他可在 设置 → 功能设置 打开「联网搜索」。\n");
             }
         } catch (Throwable ignored) {}
-        sb.append("【终端】可以用 shell__run 执行命令：终端是 busybox 环境（ash，带 wget/tar/unzip/awk/sed/grep/vi 等 applet），"
-                + "以本应用身份运行，没有 root；查设备信息、下载文件、处理文本时用它。\n");
+        sb.append("【终端】可以用 shell__run 执行命令：终端是 Alpine Linux 沙箱（proot，有 apk 包管理器、bash、git 等，"
+                + "工作目录 /root；可用 apk add 安装更多软件），以本应用身份运行，没有 root；"
+                + "查设备信息、装工具、下载处理文件时用它。\n");
         sb.append("【当前时间】").append(nowLine()).append("\n");
         sb.append("需要日期、星期、时间时直接以上面这行为准，不要猜测，也不要说自己拿不到时间。\n");
         sb.append("工具失败要如实说明，不要编造结果。\n");

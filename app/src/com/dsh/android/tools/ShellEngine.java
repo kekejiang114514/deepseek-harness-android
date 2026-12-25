@@ -26,6 +26,146 @@ public final class ShellEngine {
     private static String bbPath;
     private static String appletDir;
 
+    // ------------------------------------------------------------ Alpine (proot) 沙箱
+    // 参照 Minis 的做法：proot + Alpine rootfs。proot 与 loader 放在 APK 的 lib 目录（可执行），
+    // rootfs 首次启动时从 assets 解压到应用私有目录，用 proot 把 /dev /proc /sys 绑进去后跑 /bin/sh。
+    private static final String ALPINE_ASSET = "alpine-rootfs.tar.gz";
+    private static final String ALPINE_DIR = "alpine-rootfs";
+    private static Boolean alpineOk;
+
+    public static File alpineRoot(Context ctx) {
+        return new File(ctx.getFilesDir(), ALPINE_DIR);
+    }
+
+    public static String prootPath(Context ctx) {
+        try {
+            File f = new File(ctx.getApplicationInfo().nativeLibraryDir, "libproot.so");
+            if (f.exists()) return f.getAbsolutePath();
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /** Alpine（proot）沙箱是否已经就绪。 */
+    public static boolean alpineReady(Context ctx) {
+        if (ctx == null) return false;
+        if (alpineOk != null) return alpineOk;
+        try {
+            File r = alpineRoot(ctx);
+            alpineOk = new File(r, ".dsh-ready").exists() && new File(r, "bin/sh").exists();
+        } catch (Throwable t) {
+            alpineOk = false;
+        }
+        return alpineOk;
+    }
+
+    /** 是否走 Alpine 沙箱（有 proot 且 rootfs 已解压）。 */
+    public static boolean useAlpine(Context ctx) {
+        return ctx != null && prootPath(ctx) != null && alpineReady(ctx);
+    }
+
+    /** 首次准备：解压 Alpine rootfs、写 resolv.conf、把 apk 源换成国内镜像。阻塞调用，放后台线程。 */
+    public static synchronized boolean prepareAlpine(Context ctx) {
+        if (ctx == null) return false;
+        if (alpineReady(ctx)) return true;
+        try {
+            if (prootPath(ctx) == null) return false;
+            String bb = busybox(ctx);
+            if (bb == null) return false;
+            File root = alpineRoot(ctx);
+            if (!new File(root, "bin/sh").exists()) {
+                if (root.exists()) deleteTree(root);
+                root.mkdirs();
+                File tmp = new File(ctx.getCacheDir(), "alpine-tmp");
+                if (!tmp.exists()) tmp.mkdirs();
+                File tar = new File(tmp, ALPINE_ASSET);
+                InputStream in = ctx.getAssets().open(ALPINE_ASSET);
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(tar);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+                fo.close();
+                in.close();
+                Process p = new ProcessBuilder(bb, "tar", "-xzf", tar.getAbsolutePath(),
+                        "-C", root.getAbsolutePath()).redirectErrorStream(true).start();
+                drain(p.getInputStream());
+                int code = p.waitFor();
+                try { tar.delete(); } catch (Throwable ignored) {}
+                if (code != 0 || !new File(root, "bin/sh").exists()) return false;
+            }
+            try {
+                File rc = new File(root, "etc/resolv.conf");
+                if (!rc.exists() || rc.length() == 0) {
+                    rc.getParentFile().mkdirs();
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(rc);
+                    fo.write("nameserver 223.5.5.5\nnameserver 1.1.1.1\n".getBytes("UTF-8"));
+                    fo.close();
+                }
+            } catch (Throwable ignored) {}
+            try {
+                String ver = "v3.25";
+                File rel = new File(root, "etc/alpine-release");
+                if (rel.exists()) {
+                    byte[] b = new byte[64];
+                    int n = new java.io.FileInputStream(rel).read(b);
+                    if (n > 0) {
+                        String[] parts = new String(b, 0, n, "UTF-8").trim().split("\\.");
+                        if (parts.length >= 2) ver = "v" + parts[0] + "." + parts[1];
+                    }
+                }
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(
+                        new File(root, "etc/apk/repositories"));
+                fo.write(("https://mirrors.cloud.tencent.com/alpine/" + ver + "/main\n"
+                        + "https://mirrors.cloud.tencent.com/alpine/" + ver + "/community\n")
+                        .getBytes("UTF-8"));
+                fo.close();
+            } catch (Throwable ignored) {}
+            new File(root, ".dsh-ready").createNewFile();
+            alpineOk = true;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** proot 命令：proot -0 --link2symlink -r <rootfs> -b /dev -b /proc -b /sys -w /root + 追加参数。 */
+    private static String[] prootCommand(Context ctx, String... extra) {
+        String pr = prootPath(ctx);
+        String root = alpineRoot(ctx).getAbsolutePath();
+        int base = 15;
+        String[] out = new String[base + (extra == null ? 0 : extra.length)];
+        int i = 0;
+        out[i++] = pr;
+        out[i++] = "-0";
+        out[i++] = "--link2symlink";
+        out[i++] = "-r";
+        out[i++] = root;
+        out[i++] = "-b";
+        out[i++] = "/dev";
+        out[i++] = "-b";
+        out[i++] = "/proc";
+        out[i++] = "-b";
+        out[i++] = "/sys";
+        out[i++] = "-w";
+        out[i++] = "/root";
+        // 应用私有目录也挂进去，方便在沙箱里读写文件
+        out[i++] = "-b";
+        out[i++] = ctx.getFilesDir().getAbsolutePath();
+        if (extra != null) {
+            for (int k = 0; k < extra.length; k++) out[i++] = extra[k];
+        }
+        return out;
+    }
+
+    private static void deleteTree(File f) {
+        try {
+            if (f.isDirectory()) {
+                File[] kids = f.listFiles();
+                if (kids != null) for (int i = 0; i < kids.length; i++) deleteTree(kids[i]);
+            }
+            f.delete();
+        } catch (Throwable ignored) {}
+    }
+
     private ShellEngine() {}
 
     public static final class Result {
@@ -89,6 +229,23 @@ public final class ShellEngine {
     /** 给子进程准备环境变量：PATH（busybox applet 在前）、HOME、TMPDIR、TERM。 */
     public static void applyEnv(Context ctx, ProcessBuilder pb) {
         Map<String, String> env = pb.environment();
+        if (useAlpine(ctx)) {
+            try {
+                String libDir = ctx.getApplicationInfo().nativeLibraryDir;
+                env.put("LD_LIBRARY_PATH", libDir);
+                env.put("PROOT_LOADER", libDir + "/libproot-loader.so");
+                env.put("PROOT_LOADER_32", libDir + "/libproot-loader32.so");
+                File pt = new File(ctx.getCacheDir(), "proot-tmp");
+                if (!pt.exists()) pt.mkdirs();
+                env.put("PROOT_TMP_DIR", pt.getAbsolutePath());
+                env.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+                env.put("HOME", "/root");
+                env.put("TMPDIR", "/tmp");
+                env.put("TERM", "xterm-256color");
+                env.put("LANG", "C.UTF-8");
+            } catch (Throwable ignored) {}
+            return;
+        }
         String ad = appletDir(ctx);
         String path = (ad == null ? "" : ad + ":") + "/system/bin:/system/xbin:/product/bin:/vendor/bin";
         env.put("PATH", path);
@@ -107,6 +264,13 @@ public final class ShellEngine {
 
     /** 起一个可用的 shell 的命令行：有 busybox 用 busybox ash，否则系统 sh。 */
     public static String[] shellCommand(Context ctx, String... extra) {
+        if (useAlpine(ctx)) {
+            int n = (extra == null ? 0 : extra.length) + 1;
+            String[] tail = new String[n];
+            tail[0] = "/bin/sh";
+            if (extra != null) System.arraycopy(extra, 0, tail, 1, extra.length);
+            return prootCommand(ctx, tail);
+        }
         String bb = busybox(ctx);
         String[] out;
         if (bb != null) {
