@@ -39,6 +39,13 @@ public final class ShellEngine {
         return alpineError == null ? "" : alpineError;
     }
 
+    /** 文件存在，或本身就是一条软链（rootfs 里的 bin/sh 指向 /bin/busybox 这种绝对路径，
+     *  在 Android 宿主文件系统上 exists() 会跟软链目标 → 为 false；只想知道它建没建好要用这个）。 */
+    private static boolean present(File f) {
+        if (f.exists()) return true;
+        try { return java.nio.file.Files.isSymbolicLink(f.toPath()); } catch (Throwable t) { return false; }
+    }
+
     public static File alpineRoot(Context ctx) {
         return new File(ctx.getFilesDir(), ALPINE_DIR);
     }
@@ -57,7 +64,7 @@ public final class ShellEngine {
         if (alpineOk != null) return alpineOk;
         try {
             File r = alpineRoot(ctx);
-            alpineOk = new File(r, ".dsh-ready").exists() && new File(r, "bin/sh").exists();
+            alpineOk = present(new File(r, ".dsh-ready")) && present(new File(r, "bin/sh"));
         } catch (Throwable t) {
             alpineOk = false;
         }
@@ -81,7 +88,7 @@ public final class ShellEngine {
             }
             File root = alpineRoot(ctx);
             // 用 .dsh-ready 判断是否完整解压过；上次解到一半（没 marker）就整个重来
-            if (!new File(root, ".dsh-ready").exists()) {
+            if (!present(new File(root, ".dsh-ready"))) {
                 if (root.exists()) deleteTree(root);
                 root.mkdirs();
                 // 纯 Java 解 gzip+tar：不依赖外部 tar，也不用先落一份 tgz
@@ -92,10 +99,10 @@ public final class ShellEngine {
                 } finally {
                     try { in.close(); } catch (Throwable ignored) {}
                 }
-                if (!ok || !new File(root, "bin/sh").exists()) {
+                if (!ok || !present(new File(root, "bin/sh"))) {
                     alpineError = "解压 rootfs 失败";
                     com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：" + alpineError
-                            + "（bin/sh " + (new File(root, "bin/sh").exists() ? "有" : "没有") + "）");
+                            + "（bin/sh " + (present(new File(root, "bin/sh")) ? "有" : "没有") + "）");
                     return false;
                 }
             }
