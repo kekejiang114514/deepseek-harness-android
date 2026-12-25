@@ -4021,6 +4021,32 @@ public final class MainActivity extends Activity {
         final JSONArray allHist = loadAllForTurn();
         final String startLeaf = sessions.leafOf(sessId, allHist);
         final JSONArray hist = com.dsh.android.kernel.Conversation.path(allHist, startLeaf);
+        // 上一条回答被暂停过：保留那半截回答（让模型知道上一段说到哪），
+        // 但在请求里补一句提示告诉它「上一条被打断了」，再跟用户的新消息，
+        // 免得模型把它当“前缀续写”，接着原来的话说而不是回答新问题。
+        if (hist.length() > 0) {
+            JSONObject lt = hist.optJSONObject(hist.length() - 1);
+            if (lt != null && "assistant".equals(lt.optString("role"))
+                    && lt.optBoolean("interrupted", false)) {
+                boolean empty = lt.optString("content", "").length() == 0
+                        && lt.optString("reasoning", "").length() == 0
+                        && (lt.optJSONArray("tool_calls") == null
+                            || lt.optJSONArray("tool_calls").length() == 0);
+                if (empty) {
+                    // 空占位（还没输出就被暂停）没有内容可参考，直接不发
+                    hist.remove(hist.length() - 1);
+                } else {
+                    try {
+                        JSONObject note = new JSONObject();
+                        note.put("role", "user");
+                        note.put("content", "（你上一条回答在输出中途被用户暂停了。"
+                                + "下面这条是用户新发的消息，请按新消息回答；必要时可参考暂停前的内容。）");
+                        note.put("hidden", true);
+                        hist.put(note);
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
         final int pathFrom = hist.length();
 
         // 不再预建空气泡：等第一段文字到达时才创建，
