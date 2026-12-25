@@ -2142,6 +2142,98 @@ public final class MainActivity extends Activity {
             }
         }
 
+        // ---- 当前会话的分支：原来挂在消息下面的 ‹ 1/2 › 切换条，挪到侧边栏 ----
+        try {
+            JSONArray allNodes = sessions.loadHistory(cur);
+            JSONArray curHist = sessions.loadCurrentHistory();
+            java.util.List<String> forkIds = new java.util.ArrayList<String>();
+            for (int i = 0; i < curHist.length(); i++) {
+                JSONObject o = curHist.optJSONObject(i);
+                if (o == null) continue;
+                String fid = o.optString("id", "");
+                if (fid.length() == 0) continue;
+                if (com.dsh.android.kernel.Conversation.childrenOf(allNodes, fid).size() > 1) {
+                    forkIds.add(fid);
+                }
+            }
+            if (!forkIds.isEmpty()) {
+                TextView bh = new TextView(this);
+                bh.setText("分支");
+                bh.setTextSize(11);
+                bh.setTextColor(Theme.caption());
+                bh.setLetterSpacing(0.04f);
+                bh.setPadding(dp(12), dp(14), dp(8), dp(6));
+                drawerList.addView(bh);
+
+                for (int fi = 0; fi < forkIds.size(); fi++) {
+                    final String fid = forkIds.get(fi);
+                    final java.util.List<String> kids =
+                            com.dsh.android.kernel.Conversation.childrenOf(allNodes, fid);
+                    String nextOnPath = "";
+                    for (int i = 0; i + 1 < curHist.length(); i++) {
+                        JSONObject o = curHist.optJSONObject(i);
+                        if (o != null && fid.equals(o.optString("id", ""))) {
+                            JSONObject nxt = curHist.optJSONObject(i + 1);
+                            nextOnPath = nxt == null ? "" : nxt.optString("id", "");
+                            break;
+                        }
+                    }
+                    final int idx = Math.max(0, kids.indexOf(nextOnPath));
+                    String text = "";
+                    for (int i = 0; i < allNodes.length(); i++) {
+                        JSONObject o = allNodes.optJSONObject(i);
+                        if (o != null && fid.equals(o.optString("id", ""))) {
+                            text = o.optString("content", "");
+                            break;
+                        }
+                    }
+                    text = text.replace("\n", " ").trim();
+                    if (text.length() > 14) text = text.substring(0, 14) + "…";
+
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(10), dp(4), dp(6), dp(4));
+
+                    TextView left = new TextView(this);
+                    left.setText("\u2039");
+                    left.setTextSize(16);
+                    left.setTextColor(idx > 0 ? Theme.link() : Theme.caption());
+                    left.setPadding(dp(6), dp(4), dp(8), dp(4));
+                    if (idx > 0) {
+                        left.setOnClickListener(new View.OnClickListener() {
+                            public void onClick(View v) { jumpBranch(kids.get(idx - 1)); }
+                        });
+                    }
+                    row.addView(left);
+
+                    TextView label = new TextView(this);
+                    label.setText((idx + 1) + "/" + kids.size()
+                            + (text.length() > 0 ? "  " + text : ""));
+                    label.setTextSize(12);
+                    label.setTextColor(Theme.text2());
+                    label.setMaxLines(1);
+                    label.setEllipsize(TextUtils.TruncateAt.END);
+                    row.addView(label, new LinearLayout.LayoutParams(0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    TextView right = new TextView(this);
+                    right.setText("\u203A");
+                    right.setTextSize(16);
+                    right.setTextColor(idx < kids.size() - 1 ? Theme.link() : Theme.caption());
+                    right.setPadding(dp(8), dp(4), dp(4), dp(4));
+                    if (idx < kids.size() - 1) {
+                        right.setOnClickListener(new View.OnClickListener() {
+                            public void onClick(View v) { jumpBranch(kids.get(idx + 1)); }
+                        });
+                    }
+                    row.addView(right);
+
+                    drawerList.addView(row);
+                }
+            }
+        } catch (Throwable ignored) {}
+
         // 底部入口保持轻量，只作补充（顶部已有文件夹按钮）
         TextView add = new TextView(this);
         add.setText("\uFF0B  新建分组");
@@ -2536,22 +2628,7 @@ public final class MainActivity extends Activity {
             boolean rendered = messages.getChildCount() > before;
             if (nodeId.length() > 0) {
                 if (rendered) nodeViews.put(nodeId, messages.getChildAt(before));
-                // 对话还没结束（生成中，或最后一条是被暂停、等着继续的）先不挂操作栏
-                boolean unfinished = running
-                        || (i == hist.length() - 1 && o.optBoolean("interrupted", false));
-                if ("assistant".equals(role) && rendered && !unfinished) {
-                    addActionRow(nodeId, role);
-                }
-                // 分叉点在这里：这条消息有多个子节点，才放切换条。
-                // 挂在分叉点上而不是挂在各个兄弟上，位置就固定了，
-                // 也不会在提问和回答之间来回跳。
-                java.util.List<String> kids = com.dsh.android.kernel.Conversation
-                        .childrenOf(allNodes, nodeId);
-                if (rendered && kids.size() > 1) {
-                    String nextOnPath = (i + 1 < hist.length())
-                            ? hist.optJSONObject(i + 1).optString("id", "") : "";
-                    addForkSwitcher(kids, nextOnPath);
-                }
+                // 消息下面的操作栏已去掉：分支在侧边栏，复制/朗读/重新生成在长按菜单里
                 for (int k = before; k < messages.getChildCount(); k++) {
                     attachBranchMenu(messages.getChildAt(k), nodeId);
                 }
@@ -2824,6 +2901,7 @@ public final class MainActivity extends Activity {
         String leaf = com.dsh.android.kernel.Conversation.lastDescendant(all, targetNodeId);
         sessions.setLeaf(sessId, leaf);
         renderHistory();
+        refreshDrawer();
     }
 
     /**
@@ -4736,6 +4814,8 @@ public final class MainActivity extends Activity {
             public void onPaused() {
                 runOnUiThread(new Runnable() {
                     public void run() {
+                        com.dsh.android.kernel.AppLog.i(MainActivity.this, "暂停",
+                                "流式正文 " + streamingBuf.length() + " 字");
                         pausedNow = true;
                         closeTextSegment();
                         addIconNotice(IconView.PAUSE, "已暂停 · 点下方「继续思考」接着写");

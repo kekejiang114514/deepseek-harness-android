@@ -235,9 +235,15 @@ public final class LlmClient {
 
     /** 当前正在读的流。abort() 直接断开，阻塞中的 readLine 会立刻返回。 */
     private volatile HttpURLConnection active;
+    /** 当前响应流：有的机型上 disconnect() 叫不醒阻塞的 readLine，关掉流更可靠。 */
+    private volatile java.io.InputStream activeIn;
 
     /** 断开当前请求（用户在思考过程中暂停或停止）。 */
     public void abort() {
+        java.io.InputStream in = activeIn;
+        if (in != null) {
+            try { in.close(); } catch (Throwable ignored) {}
+        }
         HttpURLConnection c = active;
         if (c != null) {
             try { c.disconnect(); } catch (Throwable ignored) {}
@@ -292,8 +298,9 @@ public final class LlmClient {
 
             active = conn;
             Result r = new Result();
-            BufferedReader br = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            java.io.InputStream in = conn.getInputStream();
+            activeIn = in;
+            BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
             String line;
             while ((line = br.readLine()) != null) {
                 if (stopper != null && stopper.stopped()) throw new Cancelled();
@@ -492,8 +499,9 @@ public final class LlmClient {
             active = conn;
             Result r = new Result();
             java.util.HashMap<Integer, Integer> toolIdx = new java.util.HashMap<Integer, Integer>();
-            BufferedReader br = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            java.io.InputStream in2 = conn.getInputStream();
+            activeIn = in2;
+            BufferedReader br = new BufferedReader(new InputStreamReader(in2, "UTF-8"));
             String line;
             while ((line = br.readLine()) != null) {
                 if (stopper != null && stopper.stopped()) throw new Cancelled();
@@ -602,6 +610,7 @@ public final class LlmClient {
             throw e;
         } finally {
             active = null;
+            activeIn = null;
             try { conn.disconnect(); } catch (Throwable ignored) {}
         }
     }
