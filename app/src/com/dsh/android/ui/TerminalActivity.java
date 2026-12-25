@@ -164,6 +164,12 @@ public final class TerminalActivity extends Activity {
 
     private void startSession() {
         try {
+            if (!ShellEngine.useAlpine(this)) {
+                // 之前没解压成功（例如应用更新后软链失效）——这里再试一次
+                new Thread(new Runnable() {
+                    public void run() { ShellEngine.prepareAlpine(TerminalActivity.this); }
+                }, "alpine-retry").start();
+            }
             boolean alpine = ShellEngine.useAlpine(this);
             boolean bb = ShellEngine.busybox(this) != null;
             ProcessBuilder pb = new ProcessBuilder(ShellEngine.shellCommand(this));

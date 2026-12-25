@@ -68,11 +68,18 @@ public final class ShellEngine {
         if (ctx == null) return false;
         if (alpineReady(ctx)) return true;
         try {
-            if (prootPath(ctx) == null) return false;
+            if (prootPath(ctx) == null) {
+                com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：找不到 libproot.so");
+                return false;
+            }
             String bb = busybox(ctx);
-            if (bb == null) return false;
+            if (bb == null) {
+                com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：busybox 不可用，无法解压 rootfs");
+                return false;
+            }
             File root = alpineRoot(ctx);
-            if (!new File(root, "bin/sh").exists()) {
+            // 用 .dsh-ready 判断是否完整解压过；上次解到一半（没 marker）就整个重来
+            if (!new File(root, ".dsh-ready").exists()) {
                 if (root.exists()) deleteTree(root);
                 root.mkdirs();
                 File tmp = new File(ctx.getCacheDir(), "alpine-tmp");
@@ -90,7 +97,10 @@ public final class ShellEngine {
                 drain(p.getInputStream());
                 int code = p.waitFor();
                 try { tar.delete(); } catch (Throwable ignored) {}
-                if (code != 0 || !new File(root, "bin/sh").exists()) return false;
+                if (code != 0 || !new File(root, "bin/sh").exists()) {
+                    com.dsh.android.kernel.AppLog.i(ctx, "终端", "Alpine：解压 rootfs 失败，tar 退出码 " + code);
+                    return false;
+                }
             }
             try {
                 File rc = new File(root, "etc/resolv.conf");
@@ -188,10 +198,22 @@ public final class ShellEngine {
             File bin = new File(ctx.getFilesDir(), "bin");
             if (!bin.exists()) bin.mkdirs();
             File link = new File(bin, "busybox");
-            if (!link.exists()) {
+            String want = f.getAbsolutePath();
+            boolean needLink = true;
+            try {
+                if (link.exists() || java.nio.file.Files.isSymbolicLink(link.toPath())) {
+                    // 应用更新后 nativeLibraryDir 路径会变，旧软链就成了悬空链接 —— 要重建
+                    java.nio.file.Path tgt = null;
+                    try { tgt = java.nio.file.Files.readSymbolicLink(link.toPath()); } catch (Throwable ignored) {}
+                    if (tgt != null && want.equals(tgt.toString())) needLink = false;
+                }
+            } catch (Throwable ignored) {}
+            if (needLink) {
+                try { link.delete(); } catch (Throwable ignored) {}
                 try {
                     java.nio.file.Files.createSymbolicLink(link.toPath(), f.toPath());
                 } catch (Throwable t) {
+                    try { link.delete(); } catch (Throwable ignored) {}
                     try {
                         Process p = new ProcessBuilder("/system/bin/ln", "-s",
                                 f.getAbsolutePath(), link.getAbsolutePath()).start();
@@ -212,11 +234,26 @@ public final class ShellEngine {
         try {
             File dir = new File(ctx.getFilesDir(), "bbbin");
             if (!dir.exists()) dir.mkdirs();
-            if (!new File(dir, "sh").exists()) {
+            // 记录上次安装时的 busybox 路径：更新应用后 lib 目录变了，旧软链全部失效，要清掉重装
+            File stamp = new File(dir, ".from");
+            String have = "";
+            try {
+                if (stamp.exists()) {
+                    have = new String(java.nio.file.Files.readAllBytes(stamp.toPath()), "UTF-8").trim();
+                }
+            } catch (Throwable ignored) {}
+            if (!bb.equals(have) || !new File(dir, "awk").exists() || !new File(dir, "sh").exists()) {
+                File[] kids = dir.listFiles();
+                if (kids != null) for (int i = 0; i < kids.length; i++) kids[i].delete();
                 Process p = new ProcessBuilder(bb, "--install", "-s", dir.getAbsolutePath())
                         .redirectErrorStream(true).start();
                 drain(p.getInputStream());
                 p.waitFor();
+                try {
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(stamp);
+                    fo.write(bb.getBytes("UTF-8"));
+                    fo.close();
+                } catch (Throwable ignored) {}
             }
             if (!new File(dir, "awk").exists()) return null;
             appletDir = dir.getAbsolutePath();
