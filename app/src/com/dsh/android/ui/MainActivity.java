@@ -2536,7 +2536,10 @@ public final class MainActivity extends Activity {
             boolean rendered = messages.getChildCount() > before;
             if (nodeId.length() > 0) {
                 if (rendered) nodeViews.put(nodeId, messages.getChildAt(before));
-                if ("assistant".equals(role) && rendered) {
+                // 对话还没结束（生成中，或最后一条是被暂停、等着继续的）先不挂操作栏
+                boolean unfinished = running
+                        || (i == hist.length() - 1 && o.optBoolean("interrupted", false));
+                if ("assistant".equals(role) && rendered && !unfinished) {
                     addActionRow(nodeId, role);
                 }
                 // 分叉点在这里：这条消息有多个子节点，才放切换条。
@@ -3743,7 +3746,6 @@ public final class MainActivity extends Activity {
         final JSONArray allHist = loadAllForTurn();
         final String startLeaf = sessions.leafOf(sessId, allHist);
         final JSONArray hist = com.dsh.android.kernel.Conversation.path(allHist, startLeaf);
-        final int pathFrom = hist.length();
         boolean interrupted = tailInterrupted(hist);
         if (!interrupted) {
             dropContinuePill();
@@ -3754,6 +3756,18 @@ public final class MainActivity extends Activity {
 
         pausedNow = false;
         dropContinuePill();
+        // 如果最后是一句空的占位 assistant（还没输出就暂停了），不发给模型
+        if (hist.length() > 0) {
+            org.json.JSONObject lt = hist.optJSONObject(hist.length() - 1);
+            if (lt != null && "assistant".equals(lt.optString("role"))
+                    && lt.optString("content", "").length() == 0
+                    && lt.optString("reasoning", "").length() == 0
+                    && (lt.optJSONArray("tool_calls") == null
+                        || lt.optJSONArray("tool_calls").length() == 0)) {
+                hist.remove(hist.length() - 1);
+            }
+        }
+        final int pathFrom = hist.length();
         streamingBuf.setLength(0);
         streamingView = null;
         liveThinking = null;

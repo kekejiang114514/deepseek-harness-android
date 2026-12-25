@@ -299,6 +299,7 @@ public final class AgentLoop {
         if (!hasText && paused && history.length() > 0) {
             // 没有正文也没有思考（比如刚调完工具就被暂停）：给最近的 assistant 打上 interrupted，
             // 界面重绘 / 重启后才会显示「继续思考」胶囊
+            boolean marked = false;
             for (int i = history.length() - 1; i >= 0; i--) {
                 JSONObject m = history.optJSONObject(i);
                 if (m == null) continue;
@@ -306,8 +307,19 @@ public final class AgentLoop {
                 if ("user".equals(role)) break;
                 if ("assistant".equals(role)) {
                     try { m.put("interrupted", true); } catch (Exception ignored) {}
+                    marked = true;
                     break;
                 }
+            }
+            if (!marked) {
+                // 一个字都还没收到就暂停了：补一条空的 interrupted 占位，界面据此显示「继续思考」
+                try {
+                    JSONObject a = new JSONObject();
+                    a.put("role", "assistant");
+                    a.put("content", "");
+                    a.put("interrupted", true);
+                    history.put(a);
+                } catch (Exception ignored) {}
             }
         }
         if (hasText) {
