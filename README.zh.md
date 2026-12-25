@@ -2,6 +2,10 @@
 
 [English](README.md) | 中文 | [日本語](README.ja.md)
 
+> **已改名：DShAndroid 更名为 Flint。** 项目已迁移到 **Copfire工作室**（Copfire Studio）组织下的新仓库：[`Copfire-Studio/Flint-agent`](https://github.com/Copfire-Studio/Flint-agent)。
+> 旧仓库（本仓库）仅作历史保留，不再更新。
+> 自 1.0 起包名为 `com.copfire.flint`，会作为独立应用与旧版并存 —— 旧版数据请先在旧版里用「设置 → 数据管理」导出，再在 Flint 里导入。
+
 把 DeepSeek（以及任何 OpenAI 兼容接口）做成一个**能在手机上真正干活**的 Agent 客户端。
 
 不是又一个聊天套壳。区别在于几件硬事：上下文能自己压缩、多个工具能并发执行、能通过无障碍服务操作手机本身、内置真正的终端、能装第三方插件。
